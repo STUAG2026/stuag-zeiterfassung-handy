@@ -79,6 +79,12 @@ button.gefahr { display: block; width: 100%; margin-top: 10px; background: trans
 .klein { font-size: .85rem; color: var(--leise); }
 .warnung { color: var(--rot); font-weight: 600; }
 .kasten { background: var(--flaeche); border: 1px solid var(--linie); border-left: 4px solid var(--blau); border-radius: 10px; padding: 10px 12px; }
+/* 1.4.3: Mitarbeiterinformation zur Datenverarbeitung */
+.infotext { line-height: 1.45; margin: 4px 0 14px; }
+.infotext h2 { font-size: 1.2rem; margin: 10px 0 8px; }
+.infotext h3 { font-size: 1rem; margin: 16px 0 4px; }
+.infotext ul { padding-left: 1.2em; margin: 4px 0; }
+.infotext li { margin: 2px 0; }
 
 header {
   position: sticky; top: 0; z-index: 5;

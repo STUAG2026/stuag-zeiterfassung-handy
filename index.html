@@ -159,6 +159,14 @@
     <button type="button" id="klaeren-abbrechen" class="zweit">Abbrechen</button>
   </section>
 
+  <!-- Information zur Datenverarbeitung (1.4.3, wie am PC: „Gelesen“ oder „Später“) -->
+  <section id="ansicht-info" class="ansicht" hidden>
+    <p id="info-status" class="kasten"></p>
+    <div id="info-text" class="infotext"></div>
+    <button type="button" id="info-gelesen" class="haupt">Gelesen</button>
+    <button type="button" id="info-spaeter" class="zweit">Später</button>
+  </section>
+
   <!-- Übermittlung und Einstellungen -->
   <section id="ansicht-uebermittlung" class="ansicht" hidden>
     <h1>Übermittlung</h1>
@@ -174,6 +182,8 @@
     <h2>Firmen an diesem Handy</h2>
     <ul id="ueb-firmen" class="liste"></ul>
     <button type="button" id="ueb-firma-neu" class="zweit">Firma hinzufügen / neu einrichten</button>
+    <h2>Datenschutz</h2>
+    <button type="button" id="ueb-info" class="zweit">Information zur Datenverarbeitung</button>
     <h2>Sicherheit</h2>
     <button type="button" id="ueb-pin" class="zweit">PIN ändern</button>
     <button type="button" id="ueb-sperren" class="zweit">App jetzt sperren</button>

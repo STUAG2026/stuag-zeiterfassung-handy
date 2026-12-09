@@ -7,6 +7,41 @@ const leer = { mitarbeiter: [], projekt: [], zugewiesen: [], bauabschnitt: [], p
 
 export function daten(z) { return (z.stamm && z.stamm.daten) || leer; }
 
+/** Mitarbeiterinformation vom Büro (1.4.3): {version, html} oder null (älteres Büro). */
+export function info(z) {
+  const i = z && z.stamm && z.stamm.daten && z.stamm.daten.info;
+  return i && typeof i.version === "string" && i.version && typeof i.html === "string" ? i : null;
+}
+
+/** Muss die aktuelle Fassung noch bestätigt werden? */
+export function infoOffen(z) {
+  const i = info(z);
+  return Boolean(i) && !(z.info_bestaetigt && z.info_bestaetigt.version === i.version);
+}
+
+// Erlaubte Elemente der Mitarbeiterinformation; alles andere wird zu Text (kein innerHTML)
+const INFO_ELEMENTE = new Set(["H2", "H3", "H4", "P", "UL", "OL", "LI", "B", "STRONG", "I", "EM", "BR"]);
+
+/** Baut die Mitarbeiterinformation sicher nach: nur erlaubte Elemente, nur Text, keine Attribute. */
+export function infoKnoten(html, dok = document) {
+  const quelle = new DOMParser().parseFromString(String(html), "text/html").body;
+  const ziel = dok.createDocumentFragment();
+  const nachbauen = (von, nach) => {
+    for (const k of von.childNodes) {
+      if (k.nodeType === 3) nach.append(k.textContent);
+      else if (k.nodeType === 1 && !["SCRIPT", "STYLE", "TEMPLATE"].includes(k.tagName)) {
+        if (INFO_ELEMENTE.has(k.tagName)) {
+          const e = dok.createElement(k.tagName.toLowerCase());
+          nachbauen(k, e);
+          nach.append(e);
+        } else nachbauen(k, nach);
+      }
+    }
+  };
+  nachbauen(quelle, ziel);
+  return ziel;
+}
+
 const nachId = (liste) => Object.fromEntries(liste.map((x) => [x.id, x]));
 
 export function projekt(z, id) { return id ? nachId(daten(z).projekt)[id] || null : null; }

@@ -161,6 +161,8 @@ export async function antwortVerarbeiten(z, ident, text) {
     bericht.stammdaten = true;
   }
   if (aktuell && Array.isArray(inhalt.verrechnet)) z.verrechnet = inhalt.verrechnet.filter((x) => typeof x === "string");
+  // 1.4.3 (B1): weitere Geräte desselben Mitarbeiters – deren Buchungen kennt die App nicht
+  if (aktuell) z.weitere_geraete = Array.isArray(inhalt.weitere_geraete) ? inhalt.weitere_geraete.map(String) : [];
   const abgelehnt = Array.isArray(inhalt.abgelehnt) ? inhalt.abgelehnt.map(String) : [];
   if (abgelehnt.length) {
     z.letzte_ablehnung = `${zeit.utcIso()} ${abgelehnt.join("; ")}`;

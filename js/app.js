@@ -43,6 +43,7 @@ const app = {
   abgleichTimer: null,
   uebertraegt: false,
   uhrTimer: null,
+  infoGezeigt: new Set(), // Firmen, deren Mitarbeiterinformation seit dem Start gezeigt wurde
 };
 
 // --- Meldungen --------------------------------------------------------------------------------------
@@ -93,10 +94,23 @@ async function ausfuehren(arbeit, { erfolg = "" } = {}) {
 
 // --- Ansichten ------------------------------------------------------------------------------------
 
+/** Erste Ansicht nach Entsperren, Einrichten oder Firmenwechsel. 1.4.3: wie der PC beim Start –
+ *  eine noch nicht bestätigte Mitarbeiterinformation einmal je Start und Firma zeigen („Später“
+ *  erlaubt, der Hinweis bleibt unter „Heute“). */
+function startAnsicht() {
+  const zz = app.handy && app.handy.z;
+  if (zz && stamm.infoOffen(zz) && !app.infoGezeigt.has(zz.firma)) {
+    app.infoGezeigt.add(zz.firma);
+    zeigen("info");
+  } else {
+    zeigen("heute");
+  }
+}
+
 function zeigen(name) {
   app.ansicht = name;
   for (const s of document.querySelectorAll("section.ansicht")) s.hidden = s.id !== `ansicht-${name}`;
-  const mitLeiste = ["heute", "formular", "klaeren", "uebermittlung"].includes(name) && app.entsperrt;
+  const mitLeiste = ["heute", "formular", "klaeren", "uebermittlung", "info"].includes(name) && app.entsperrt;
   $("#leiste").hidden = !mitLeiste;
   $("#kopf").hidden = !mitLeiste;
   for (const b of document.querySelectorAll("#leiste button")) {
@@ -106,7 +120,44 @@ function zeigen(name) {
   window.scrollTo(0, 0);
   if (name === "heute") heuteZeichnen();
   if (name === "uebermittlung") uebermittlungZeichnen();
+  if (name === "info") infoZeichnen();
   kopfZeichnen();
+}
+
+// --- Information zur Datenverarbeitung (1.4.3) ---------------------------------------------------
+
+function infoZeichnen() {
+  const zz = z();
+  const i = stamm.info(zz);
+  const text = $("#info-text");
+  text.replaceChildren();
+  if (!i) {
+    $("#info-status").textContent = "Das Büro hat noch keine Information zur Datenverarbeitung geschickt. Sie kommt mit der nächsten Übermittlung.";
+    $("#info-gelesen").hidden = true;
+    $("#info-spaeter").textContent = "Zurück";
+    return;
+  }
+  text.append(stamm.infoKnoten(i.html));
+  const b = zz.info_bestaetigt;
+  const bestaetigt = b && b.version === i.version;
+  $("#info-status").textContent = bestaetigt
+    ? `Fassung ${i.version} – Erhalt bestätigt am ${zeit.zeitpunktText(zeit.ausIso(b.zeit))}.`
+    : `Fassung ${i.version} – bitte lesen und mit „Gelesen“ bestätigen.`;
+  $("#info-gelesen").hidden = bestaetigt;
+  $("#info-spaeter").textContent = bestaetigt ? "Zurück" : "Später";
+}
+
+function infoVerbinden() {
+  $("#info-gelesen").addEventListener("click", async () => {
+    const i = stamm.info(z());
+    if (!i) return;
+    await aktion((zz) => {
+      zz.info_bestaetigt = { version: i.version, zeit: zeit.utcIso() };
+      dienst.protokoll(zz, "datenschutz", "ok", `Information zur Datenverarbeitung, Fassung ${i.version}, gelesen.`);
+    }, "Danke – Erhalt bestätigt.");
+    zeigen("heute");
+  });
+  $("#info-spaeter").addEventListener("click", () => zeigen("heute"));
 }
 
 function z() { return app.handy.z; }
@@ -218,6 +269,7 @@ function ereignisseVerbinden() {
   formularVerbinden();
   klaerenVerbinden();
   uebermittlungVerbinden();
+  infoVerbinden();
 }
 
 // --- Einrichtung ----------------------------------------------------------------------------------
@@ -281,7 +333,7 @@ function einrichtenVerbinden() {
       } else {
         app.entsperrt = true;
         app.tag = zeit.heute();
-        zeigen("heute");
+        startAnsicht();
         abgleichenLeise(true);
       }
     } finally {
@@ -351,7 +403,7 @@ function pinVerbinden() {
     await app.handy.pinSetzen(a);
     app.entsperrt = true;
     app.tag = zeit.heute();
-    zeigen("heute");
+    startAnsicht();
     abgleichenLeise(true);
   }, { erfolg: "PIN gespeichert." }));
   $("#pin-setzen-abbrechen").addEventListener("click", () => zeigen("uebermittlung"));
@@ -367,7 +419,7 @@ function pinVerbinden() {
         einrichtenZeigen(true);
         return;
       }
-      zeigen("heute");
+      startAnsicht();
       abgleichenLeise(true);
       return;
     }
@@ -548,6 +600,9 @@ async function telefonatBeenden(fortsetzen) {
   if (r && r.hinweise.length) melden(r.hinweise.join("\n"), true);
 }
 
+// 1.4.3 (Fable-Gesamtprüfung B1): die App kennt die Buchungen anderer Geräte nicht
+const WEITERE_GERAETE = (namen) => `Sie buchen auch auf ${namen.join(", ")}. Diese App zeigt und zählt nur ihre eigenen Buchungen; Tagessumme, gezählte Zeit (Tagesrundung) und Vorgabe-Verbrauch können daher vom Büro abweichen – maßgeblich sind die Zahlen des Büros.`;
+
 function hinweiseZeichnen() {
   const zz = z();
   const box = $("#heute-hinweise");
@@ -556,8 +611,10 @@ function hinweiseZeichnen() {
   if (zz.gesperrt) hinweis(SPERR_TEXT, true);
   if (!zz.stamm) hinweis("Noch keine Projekte vom Büro erhalten. Bitte „Übermittlung“ öffnen und den GitHub-Zugang prüfen.", true, () => zeigen("uebermittlung"));
   else if (!zz.token) hinweis("Kein GitHub-Zugang eingetragen – die Buchungen bleiben am Handy, bis er unter „Übermittlung“ eingetragen ist.", true, () => zeigen("uebermittlung"));
+  if (stamm.infoOffen(zz)) hinweis(`Bitte die Information zur Datenverarbeitung (Fassung ${stamm.info(zz).version}) lesen und bestätigen.`, false, () => zeigen("info"));
   if (zz.quittung_fehler) hinweis(zz.quittung_fehler, true);
   if (zz.konflikte_offen) hinweis(`${zz.konflikte_offen} Buchung(en) werden im Büro geklärt (Überschneidung oder Widerspruch).`);
+  if ((zz.weitere_geraete || []).length) hinweis(WEITERE_GERAETE(zz.weitere_geraete));
   const letzte = zz.letzte_uebermittlung ? Date.parse(zz.letzte_uebermittlung) : 0;
   const st = abgleich.ereignisStatus(zz);
   if (st.lokal_ausstaendig && (!letzte || Date.now() - letzte > 24 * 3600 * 1000)) {
@@ -937,7 +994,7 @@ async function firmaWechseln(kuerzel) {
   await ausfuehren(async () => {
     await app.handy.firmaWaehlen(kuerzel);
     app.tag = zeit.heute();
-    zeigen("heute");
+    startAnsicht();
     abgleichenLeise(true);
   }, { erfolg: `Firma ${kuerzel} gewählt.` });
 }
@@ -958,6 +1015,7 @@ function uebermittlungVerbinden() {
     uebermittlungZeichnen();
   }));
   $("#ueb-firma-neu").addEventListener("click", () => einrichtenZeigen(true));
+  $("#ueb-info").addEventListener("click", () => zeigen("info"));
   $("#ueb-pin").addEventListener("click", () => pinSetzenZeigen(true));
   $("#ueb-sperren").addEventListener("click", async () => { if (await app.handy.pinGesetzt()) sperreZeigen(); });
 }
