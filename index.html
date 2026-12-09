@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; connect-src 'self' https://api.github.com; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#d62b2b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Zeiterfassung">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>STUAG - Zeiterfassung</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="symbole/symbol-192.png" type="image/png">
+<link rel="apple-touch-icon" href="symbole/apple-touch-icon.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header id="kopf" hidden>
+  <button type="button" id="kopf-firma" class="kopf-firma" aria-label="Firma und Übermittlung"></button>
+  <button type="button" id="kopf-status" class="kopf-status" aria-label="Übermittlung"><span id="kopf-punkt" class="punkt"></span><span id="kopf-status-text"></span></button>
+</header>
+
+<div id="meldung" class="meldung" role="alert" hidden></div>
+<div id="neue-version" class="hinweisleiste" hidden>
+  Eine neue Version der App ist bereit. <button type="button" id="neu-laden">Jetzt aktualisieren</button>
+</div>
+
+<main>
+  <!-- Start: kein sicherer Kontext / Browser zu alt -->
+  <section id="ansicht-fehlt" class="ansicht" hidden>
+    <h1>STUAG - Zeiterfassung</h1>
+    <p id="fehlt-text"></p>
+  </section>
+
+  <!-- Einrichtung -->
+  <section id="ansicht-einrichten" class="ansicht" hidden>
+    <h1>Handy einrichten</h1>
+    <p>Das Büro hat für Sie einen Einrichtungscode (QR-Code) und ein Einmalpasswort erstellt.</p>
+    <div id="ios-hinweis" class="kasten" hidden>
+      <p><strong>iPhone:</strong> Eingerichtet wird nur in der App vom Home-Bildschirm – Safari und die App speichern getrennt. 1. „Einrichtungscode kopieren“ tippen. 2. <em>Teilen → „Zum Home-Bildschirm“</em>. 3. Die App vom Home-Bildschirm öffnen, „Aus Zwischenablage einfügen“ und das Einmalpasswort eingeben.</p>
+      <button type="button" id="code-kopieren" class="zweit">Einrichtungscode kopieren</button>
+    </div>
+    <label for="einr-code">Einrichtungscode</label>
+    <textarea id="einr-code" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="STZH1.… oder Link einfügen"></textarea>
+    <div class="zeile">
+      <button type="button" id="code-einfuegen" class="zweit">Aus Zwischenablage einfügen</button>
+      <button type="button" id="code-scannen" class="zweit" hidden>QR-Code scannen</button>
+    </div>
+    <div id="scanner" hidden>
+      <video id="scanner-video" playsinline muted></video>
+      <button type="button" id="scanner-stopp" class="zweit">Scannen beenden</button>
+    </div>
+    <label for="einr-passwort">Einmalpasswort</label>
+    <input id="einr-passwort" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    <button type="button" id="einr-los" class="haupt">Einrichten</button>
+    <button type="button" id="einr-zurueck" class="zweit" hidden>Zurück</button>
+    <p class="klein">Der Code enthält die Schlüssel dieses Handys und ist mit dem Einmalpasswort verschlüsselt. Die App sendet ihn an keinen Server; Code und Passwort bitte getrennt aufbewahren und nicht weitergeben.</p>
+  </section>
+
+  <!-- PIN festlegen -->
+  <section id="ansicht-pin-setzen" class="ansicht" hidden>
+    <h1>App-Sperre</h1>
+    <p>Bitte eine PIN mit mindestens 6 Ziffern festlegen. Sie wird beim Öffnen der App und nach 5 Minuten im Hintergrund abgefragt.</p>
+    <label for="pin-neu">Neue PIN</label>
+    <input id="pin-neu" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]*">
+    <label for="pin-neu2">PIN wiederholen</label>
+    <input id="pin-neu2" type="password" inputmode="numeric" autocomplete="new-password" pattern="[0-9]*">
+    <button type="button" id="pin-setzen" class="haupt">PIN speichern</button>
+    <button type="button" id="pin-setzen-abbrechen" class="zweit" hidden>Abbrechen</button>
+  </section>
+
+  <!-- Sperre -->
+  <section id="ansicht-sperre" class="ansicht" hidden>
+    <h1>STUAG - Zeiterfassung</h1>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="[0-9]*">
+    <button type="button" id="entsperren" class="haupt">Entsperren</button>
+    <p id="sperre-text" class="warnung"></p>
+  </section>
+
+  <!-- Heute -->
+  <section id="ansicht-heute" class="ansicht" hidden>
+    <div id="heute-hinweise"></div>
+    <div id="laufend" class="karte">
+      <div id="laufend-art" class="laufend-art"></div>
+      <div id="laufend-uhr" class="laufend-uhr"></div>
+      <div id="laufend-text" class="laufend-text"></div>
+      <div id="laufend-seit" class="klein"></div>
+    </div>
+    <div id="knoepfe" class="knoepfe"></div>
+    <div class="tagkopf">
+      <button type="button" id="tag-zurueck" class="pfeil" aria-label="Vortag">‹</button>
+      <button type="button" id="tag-heute" class="tagtext"></button>
+      <button type="button" id="tag-vor" class="pfeil" aria-label="Folgetag">›</button>
+    </div>
+    <div id="tag-summen" class="summen"></div>
+    <ul id="tagliste" class="liste"></ul>
+    <p id="tag-leer" class="klein" hidden>Keine Buchungen an diesem Tag.</p>
+  </section>
+
+  <!-- Formular: Start, Wechseln, Nachtragen, Bearbeiten, Telefonat zuordnen, laufende Zeit ändern -->
+  <section id="ansicht-formular" class="ansicht" hidden>
+    <h1 id="form-titel"></h1>
+    <p id="form-info" class="kasten" hidden></p>
+    <div id="form-typ" class="zeile" hidden>
+      <label class="wahl"><input type="radio" name="typ" value="arbeit" checked> Arbeit</label>
+      <label class="wahl"><input type="radio" name="typ" value="pause"> Pause</label>
+    </div>
+    <div id="form-zeiten" hidden>
+      <label for="form-tag">Tag</label>
+      <input id="form-tag" type="date">
+      <div class="zeile">
+        <div><label for="form-beginn">Beginn</label><input id="form-beginn" type="time"></div>
+        <div><label for="form-ende">Ende</label><input id="form-ende" type="time"></div>
+      </div>
+    </div>
+    <div id="form-zuordnung">
+      <label for="form-suche">Projekt</label>
+      <input id="form-suche" type="search" placeholder="Suchen (Nummer oder Name)" autocomplete="off">
+      <select id="form-projekt" size="6"></select>
+      <label for="form-ba">Bauabschnitt</label>
+      <select id="form-ba"></select>
+      <div id="form-taetigkeit-feld">
+        <label for="form-taetigkeit">Tätigkeit</label>
+        <select id="form-taetigkeit"></select>
+      </div>
+      <div id="form-programm-feld">
+        <label for="form-programm">Programm</label>
+        <select id="form-programm"></select>
+      </div>
+      <label for="form-beschreibung">Beschreibung</label>
+      <textarea id="form-beschreibung" rows="2" maxlength="500"></textarea>
+      <label class="wahl"><input type="checkbox" id="form-verrechenbar"> verrechenbar</label>
+    </div>
+    <div id="form-begruendung-feld" hidden>
+      <label for="form-begruendung">Begründung</label>
+      <input id="form-begruendung" type="text" maxlength="300" placeholder="z. B. Start vergessen">
+    </div>
+    <button type="button" id="form-ok" class="haupt"></button>
+    <button type="button" id="form-storno" class="gefahr" hidden>Buchung stornieren …</button>
+    <button type="button" id="form-abbrechen" class="zweit">Abbrechen</button>
+    <div id="form-verlauf" class="klein"></div>
+  </section>
+
+  <!-- Klärung einer offenen Zeit -->
+  <section id="ansicht-klaeren" class="ansicht" hidden>
+    <h1>Offene Zeit klären</h1>
+    <p id="klaeren-text" class="kasten"></p>
+    <label for="klaeren-tag">Ende – Tag</label>
+    <input id="klaeren-tag" type="date">
+    <label for="klaeren-uhr">Ende – Uhrzeit</label>
+    <input id="klaeren-uhr" type="time">
+    <label for="klaeren-begruendung">Begründung</label>
+    <input id="klaeren-begruendung" type="text" maxlength="300" placeholder="z. B. vergessen zu beenden">
+    <button type="button" id="klaeren-ok" class="haupt">Mit diesem Ende buchen</button>
+    <button type="button" id="klaeren-verwerfen" class="gefahr">Zeit verwerfen</button>
+    <button type="button" id="klaeren-abbrechen" class="zweit">Abbrechen</button>
+  </section>
+
+  <!-- Übermittlung und Einstellungen -->
+  <section id="ansicht-uebermittlung" class="ansicht" hidden>
+    <h1>Übermittlung</h1>
+    <dl id="ueb-status" class="status"></dl>
+    <button type="button" id="ueb-jetzt" class="haupt">Jetzt übermitteln</button>
+    <h2>GitHub-Zugang dieses Handys</h2>
+    <p class="klein">Vom Büro erhalten. Er gilt nur für den Briefkasten.</p>
+    <input id="ueb-token" type="password" autocomplete="off" spellcheck="false" placeholder="Token vom Büro">
+    <div class="zeile">
+      <button type="button" id="ueb-token-speichern" class="zweit">Speichern</button>
+      <button type="button" id="ueb-testen" class="zweit">Verbindung testen</button>
+    </div>
+    <h2>Firmen an diesem Handy</h2>
+    <ul id="ueb-firmen" class="liste"></ul>
+    <button type="button" id="ueb-firma-neu" class="zweit">Firma hinzufügen / neu einrichten</button>
+    <h2>Sicherheit</h2>
+    <button type="button" id="ueb-pin" class="zweit">PIN ändern</button>
+    <button type="button" id="ueb-sperren" class="zweit">App jetzt sperren</button>
+    <h2>Protokoll</h2>
+    <ul id="ueb-protokoll" class="liste klein"></ul>
+    <p id="ueb-version" class="klein"></p>
+  </section>
+</main>
+
+<nav id="leiste" hidden>
+  <button type="button" data-ziel="heute">Heute</button>
+  <button type="button" data-ziel="nachtrag">Nachtragen</button>
+  <button type="button" data-ziel="uebermittlung">Übermittlung</button>
+</nav>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

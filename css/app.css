@@ -1,0 +1,154 @@
+/* STUAG - Zeiterfassung – Handy-App. Hochformat, große Schaltflächen, hell und dunkel. */
+
+:root {
+  --rot: #d62b2b;
+  --rot-dunkel: #a81f1f;
+  --grund: #f6f6f6;
+  --flaeche: #ffffff;
+  --text: #1d1d1f;
+  --leise: #6b6b70;
+  --linie: #dcdcdf;
+  --gruen: #1f8a4c;
+  --gelb: #c98a00;
+  --blau: #1f5fa8;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --grund: #121214;
+    --flaeche: #1e1e21;
+    --text: #f2f2f4;
+    --leise: #a0a0a8;
+    --linie: #34343a;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  margin: 0;
+  background: var(--grund);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+
+main { max-width: 640px; margin: 0 auto; padding: 12px 14px; }
+
+h1 { font-size: 1.35rem; margin: 6px 0 12px; }
+h2 { font-size: 1.05rem; margin: 22px 0 6px; }
+
+label { display: block; margin: 12px 0 4px; font-weight: 600; font-size: .92rem; }
+label.wahl { display: inline-flex; align-items: center; gap: 8px; font-weight: 400; margin-right: 18px; }
+
+input, select, textarea {
+  width: 100%;
+  font: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--linie);
+  border-radius: 10px;
+  background: var(--flaeche);
+  color: var(--text);
+}
+input[type="checkbox"], input[type="radio"] { width: 22px; height: 22px; }
+select[size] { padding: 4px; }
+textarea { resize: vertical; }
+
+button {
+  font: inherit;
+  border: 0;
+  border-radius: 12px;
+  padding: 13px 16px;
+  min-height: 48px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled { opacity: .45; }
+button.haupt { display: block; width: 100%; margin-top: 18px; background: var(--rot); color: #fff; font-weight: 600; }
+button.haupt:active { background: var(--rot-dunkel); }
+button.zweit { display: block; width: 100%; margin-top: 10px; background: var(--flaeche); color: var(--text); border: 1px solid var(--linie); }
+button.gefahr { display: block; width: 100%; margin-top: 10px; background: transparent; color: var(--rot); border: 1px solid var(--rot); }
+
+.zeile { display: flex; gap: 10px; }
+.zeile > * { flex: 1; }
+
+.klein { font-size: .85rem; color: var(--leise); }
+.warnung { color: var(--rot); font-weight: 600; }
+.kasten { background: var(--flaeche); border: 1px solid var(--linie); border-left: 4px solid var(--blau); border-radius: 10px; padding: 10px 12px; }
+
+header {
+  position: sticky; top: 0; z-index: 5;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+  background: var(--flaeche); border-bottom: 1px solid var(--linie);
+}
+.kopf-firma { background: none; padding: 6px 4px; min-height: 40px; font-weight: 700; color: var(--rot); text-align: left; }
+.kopf-status { background: none; padding: 6px 4px; min-height: 40px; color: var(--leise); font-size: .85rem; display: flex; align-items: center; gap: 6px; }
+.punkt { display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: var(--leise); }
+.punkt.ok { background: var(--gruen); }
+.punkt.offen { background: var(--gelb); }
+.punkt.fehler { background: var(--rot); }
+
+.meldung {
+  position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 20;
+  background: #2b2b2e; color: #fff; border-radius: 12px; padding: 12px 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  white-space: pre-line;
+}
+.meldung.fehler { background: var(--rot-dunkel); }
+
+.hinweisleiste { background: var(--blau); color: #fff; padding: 10px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+.hinweisleiste button { background: #fff; color: var(--blau); min-height: 36px; padding: 6px 12px; }
+
+.hinweis { border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff4d6; color: #5a4300; border: 1px solid #f0d58a; }
+.hinweis.fehler { background: #fde3e3; color: #6d1010; border-color: #f2b5b5; }
+@media (prefers-color-scheme: dark) {
+  .hinweis { background: #3a3014; color: #f5e1a8; border-color: #5a4a1c; }
+  .hinweis.fehler { background: #3d1717; color: #f5c3c3; border-color: #6a2626; }
+}
+
+.karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 16px; padding: 16px; text-align: center; }
+.karte.arbeit { border-top: 5px solid var(--gruen); }
+.karte.pause { border-top: 5px solid var(--gelb); }
+.karte.telefonat { border-top: 5px solid var(--blau); }
+.karte.klaerung { border-top: 5px solid var(--rot); }
+.laufend-art { font-size: .9rem; text-transform: uppercase; letter-spacing: .06em; color: var(--leise); }
+.laufend-uhr { font-size: 2.6rem; font-variant-numeric: tabular-nums; font-weight: 700; margin: 2px 0; }
+.laufend-text { font-weight: 600; }
+
+.knoepfe { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.knoepfe button { width: 100%; background: var(--flaeche); color: var(--text); border: 1px solid var(--linie); font-weight: 600; }
+.knoepfe button.haupt { margin: 0; background: var(--rot); color: #fff; border: 0; grid-column: 1 / -1; }
+.knoepfe button.breit { grid-column: 1 / -1; }
+
+.tagkopf { display: flex; align-items: center; justify-content: space-between; margin-top: 20px; }
+.tagkopf .pfeil { background: var(--flaeche); border: 1px solid var(--linie); width: 52px; font-size: 1.4rem; padding: 6px; }
+.tagkopf .tagtext { background: none; font-weight: 700; flex: 1; }
+.summen { text-align: center; color: var(--leise); font-size: .9rem; margin: 4px 0 8px; }
+
+.liste { list-style: none; margin: 0; padding: 0; }
+.liste > li { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+.liste > li.tippbar { cursor: pointer; }
+.liste > li.storniert { opacity: .55; text-decoration: line-through; }
+.buchung-kopf { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.buchung-text { font-size: .92rem; }
+.marke { display: inline-block; font-size: .75rem; padding: 1px 7px; border-radius: 9px; margin-left: 6px; border: 1px solid var(--linie); color: var(--leise); font-weight: 400; }
+.marke.ok { color: var(--gruen); border-color: var(--gruen); }
+.marke.offen { color: var(--gelb); border-color: var(--gelb); }
+
+.status { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.status dt { color: var(--leise); }
+.status dd { margin: 0; font-weight: 600; word-break: break-word; }
+
+#scanner video { width: 100%; border-radius: 12px; background: #000; margin-top: 8px; }
+
+nav#leiste {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+  display: flex; background: var(--flaeche); border-top: 1px solid var(--linie);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+nav#leiste button { flex: 1; background: none; border-radius: 0; min-height: 56px; color: var(--leise); font-weight: 600; }
+nav#leiste button.aktiv { color: var(--rot); }

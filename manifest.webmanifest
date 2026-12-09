@@ -1,0 +1,18 @@
+{
+  "name": "STUAG - Zeiterfassung",
+  "short_name": "Zeiterfassung",
+  "description": "Arbeitszeit am Handy erfassen – STUAG - Zeiterfassung",
+  "lang": "de-AT",
+  "start_url": "./",
+  "scope": "./",
+  "id": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f6f6",
+  "theme_color": "#d62b2b",
+  "icons": [
+    {"src": "symbole/symbol-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+    {"src": "symbole/symbol-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "symbole/symbol-maskierbar-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ]
+}
