@@ -1,4 +1,4 @@
-STUAG - Zeiterfassung – Handy-App 1.4.3
+STUAG - Zeiterfassung – Handy-App 1.4.4
 
 Diesen Ordnerinhalt unverändert in das GitHub-Pages-Repository der Handy-App laden
 (nur App-Code: keine Daten, keine Zugänge, keine Schlüssel). Die Adresse der Seite

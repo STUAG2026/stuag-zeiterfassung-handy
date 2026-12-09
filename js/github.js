@@ -16,6 +16,11 @@ export const WARTEZEIT_MS = { lesen: 90000, schreiben: 240000 };
 
 export class WegFehler extends Error {}
 
+/** 403 wegen Ratenbegrenzung („x-ratelimit-remaining: 0“ oder „retry-after“), nicht wegen Zugang. */
+export function istBegrenzt(kopf) {
+  return kopf.get("x-ratelimit-remaining") === "0" || !!kopf.get("retry-after");
+}
+
 export class GitHubWeg {
   constructor({ repo, token, zweig = "main", firma, api = "https://api.github.com", wartezeit = WARTEZEIT_MS }) {
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || "")) throw new WegFehler("Repository als „Konto/Name“ angeben.");
@@ -72,6 +77,10 @@ export class GitHubWeg {
       throw new WegFehler("Keine Verbindung (offline oder GitHub nicht erreichbar).");
     } finally {
       clearTimeout(uhr);
+    }
+    // 1.4.4 (Fable-Gesamtprüfung Teil 2, D2): Ratenbegrenzung kommt bei GitHub auch als 403
+    if (antwort.status === 429 || (antwort.status === 403 && istBegrenzt(antwort.headers))) {
+      throw new WegFehler("Zu viele Anfragen – GitHub begrenzt vorübergehend. Später erneut versuchen.");
     }
     if (antwort.status === 401 || antwort.status === 403) throw new WegFehler("Zugang abgelehnt – GitHub-Zugang prüfen oder erneuern.");
     return antwort;
