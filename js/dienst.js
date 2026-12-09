@@ -12,6 +12,7 @@ import * as journal from "./journal.js";
 import * as stamm from "./stamm.js";
 import * as zeit from "./zeit.js";
 import { bereinigen } from "./pyjson.js";
+import { zeitpunkt } from "./rundung.js";
 
 export const KLAERUNG_AB_MINUTEN = 600;
 export const MAX_MINUTEN = 24 * 60;
@@ -401,8 +402,12 @@ export async function stornieren(z, buchungId, begruendung) {
 // --- Abfragen -------------------------------------------------------------------------------------
 
 export function tagesbuchungen(z, tagIso) {
+  // 1.4.2 (Fable 1.4.2 C2): nach dem Zeitpunkt, dann ID – wie das Büro (rundung.nach_zeit)
+  const schl = (b) => [zeitpunkt(b.beginn), b.id];
   return Object.values(z.buchungen).filter((b) => b.mitarbeiter_id === z.mitarbeiter_id && b.datum === tagIso)
-    .sort((a, b) => (a.beginn < b.beginn ? -1 : a.beginn > b.beginn ? 1 : 0));
+    .map((b) => [schl(b), b])
+    .sort(([a], [b]) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : 0))
+    .map(([, b]) => b);
 }
 
 export function protokoll(z, bereich, ergebnis, text) {

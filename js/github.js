@@ -10,12 +10,14 @@ export const ABGELEHNT = "abgelehnt";
 const NAME = /^[A-Za-z0-9_.-]{1,120}$/;
 const ID = /^[A-Za-z0-9-]{1,40}$/;
 const FIRMA = /^[A-Z][A-Z0-9]{1,9}$/;
-const WARTEZEIT_MS = 90000; // 1.4.1: längste Wartezeit je Anfrage an GitHub
+// 1.4.1: längste Wartezeit je Anfrage an GitHub; 1.4.2 (Fable C2): Schreiben (PUT/DELETE, samt
+// Hochladen des Pakets) bekommt mehr Zeit als Lesen
+export const WARTEZEIT_MS = { lesen: 90000, schreiben: 240000 };
 
 export class WegFehler extends Error {}
 
 export class GitHubWeg {
-  constructor({ repo, token, zweig = "main", firma, api = "https://api.github.com" }) {
+  constructor({ repo, token, zweig = "main", firma, api = "https://api.github.com", wartezeit = WARTEZEIT_MS }) {
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || "")) throw new WegFehler("Repository als „Konto/Name“ angeben.");
     if (!FIRMA.test(firma || "")) throw new WegFehler("Ungültiges Firmenkürzel.");
     this.repo = repo;
@@ -23,6 +25,7 @@ export class GitHubWeg {
     this.zweig = zweig;
     this.firma = firma;
     this.api = api.replace(/\/$/, "");
+    this.wartezeit = { ...WARTEZEIT_MS, ...wartezeit }; // Fable 1.4.2 D3: fehlende Werte ergänzen
   }
 
   _pfad(inst, fach, name) {
@@ -39,10 +42,13 @@ export class GitHubWeg {
     if (!this.token) throw new WegFehler("Kein GitHub-Zugang eingetragen (Übermittlung → Zugang).");
     let antwort;
     // 1.4.1 (offener Punkt der Fable-Prüfung 1.4.0): eine hängende Verbindung bricht nach
-    // WARTEZEIT_MS ab, statt die Übermittlung endlos zu blockieren
+    // der Wartezeit ab, statt die Übermittlung endlos zu blockieren
+    const schreiben = methode === "PUT" || methode === "DELETE";
     const abbruch = new AbortController();
-    const uhr = setTimeout(() => abbruch.abort(), WARTEZEIT_MS);
-    const zeitAus = () => new WegFehler("GitHub antwortet nicht (Zeitüberschreitung) – später erneut versuchen.");
+    const uhr = setTimeout(() => abbruch.abort(), schreiben ? this.wartezeit.schreiben : this.wartezeit.lesen);
+    const zeitAus = () => new WegFehler(schreiben
+      ? "GitHub antwortet nicht oder die Verbindung ist zu langsam (Zeitüberschreitung) – später erneut versuchen."
+      : "GitHub antwortet nicht (Zeitüberschreitung) – später erneut versuchen.");
     try {
       antwort = await fetch(url, {
         signal: abbruch.signal,

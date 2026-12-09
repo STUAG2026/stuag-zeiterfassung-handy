@@ -44,6 +44,13 @@ export function zuteilen(minuten, takt) {
   return out;
 }
 
+/** Sortierschlüssel eines Beginns: Zeitpunkt in ganzen Sekunden, unlesbar oder leer zuerst.
+ *  1.4.2 (Fable C3): gleich wie das Büro (`rundung._zeitpunkt`, auf Sekunden, unlesbar = leer). */
+export function zeitpunkt(beginn) {
+  const t = beginn ? Date.parse(beginn) : NaN;
+  return Number.isNaN(t) ? -Infinity : Math.floor(t / 1000);
+}
+
 const schluessel = (mid, tag, pid, tid, verr) => JSON.stringify([mid || "", tag.slice(0, 10), pid || "", tid || "", Boolean(verr)]);
 
 export class Takte {
@@ -67,7 +74,7 @@ export class Takte {
       if (b.typ !== "arbeit" || b.storniert || !b.datum) continue;
       if (schluessel(b.mitarbeiter_id, b.datum, b.projekt_id, b.taetigkeit_id, b.verrechenbar) === k) {
         // 1.4.1 (C5): nach dem Zeitpunkt sortieren, nicht nach dem ISO-Text mit Versatz
-        teile.push([b.beginn ? Date.parse(b.beginn) : -Infinity, b.id, b.minuten]);
+        teile.push([zeitpunkt(b.beginn), b.id, b.minuten]);
       }
     }
     teile.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] < b[1] ? -1 : 1));
