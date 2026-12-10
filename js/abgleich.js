@@ -180,7 +180,7 @@ export async function antwortVerarbeiten(z, ident, text) {
     bericht.gespiegelt = neu;
     if (ausgelassen) {
       const teile = [];
-      if (ausgelassen - unbekannt) teile.push(`${ausgelassen - unbekannt} hier schon vorhanden`);
+      if (ausgelassen - unbekannt) teile.push(`${ausgelassen - unbekannt} hier vorhanden, gelöscht oder nicht lesbar`);
       if (unbekannt) teile.push(`${unbekannt} mit hier unbekannten Angaben – kommt mit der nächsten Übermittlung erneut`);
       protokoll(z, "antwort", "hinweis", `Spiegelung: ${ausgelassen} Buchung${ausgelassen === 1 ? "" : "en"} anderer Geräte nicht übernommen (${teile.join("; ")}).`);
     }
@@ -203,21 +203,24 @@ export async function antwortVerarbeiten(z, ident, text) {
 // --- 1.4.5: Buchungen anderer Geräte spiegeln (wie module/austausch/abgleich.py) ----------------
 const SPIEGEL_SCHLUESSEL = [...journal.FELDER, "id", "version", "erfassungsart", "geraet"].sort();
 
-function spiegelZeileOk(z, x) {
-  if (!x || typeof x !== "object" || Array.isArray(x)) return false;
+/** "" = in Ordnung, "form" = nie annehmbar, "verweis" = Projekt, Tätigkeit usw. hier noch
+ * unbekannt (kommt mit den nächsten Stammdaten) – wie _spiegel_zeile_pruefen am PC. */
+function spiegelZeilePruefen(z, x) {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return "form";
   // 1.4.6: weitere Schlüssel späterer Fassungen werden nicht übernommen, weisen aber nicht ab
-  if (SPIEGEL_SCHLUESSEL.some((s) => !Object.prototype.hasOwnProperty.call(x, s))) return false;
-  if (x.mitarbeiter_id !== z.mitarbeiter_id || !["arbeit", "pause"].includes(x.typ)) return false;
-  if (typeof x.id !== "string" || !x.id || x.id.length > 36 || typeof x.geraet !== "string" || !x.geraet.trim()) return false;
-  if (!Number.isInteger(x.version) || !["stoppuhr", "nachtrag"].includes(x.erfassungsart)) return false;
-  if (x.storniert !== false || typeof x.verrechenbar !== "boolean" || typeof x.beschreibung !== "string") return false;
+  if (SPIEGEL_SCHLUESSEL.some((s) => !Object.prototype.hasOwnProperty.call(x, s))) return "form";
+  if (x.mitarbeiter_id !== z.mitarbeiter_id || !["arbeit", "pause"].includes(x.typ)) return "form";
+  if (typeof x.id !== "string" || !x.id || x.id.length > 36 || typeof x.geraet !== "string" || !x.geraet.trim()) return "form";
+  if (!Number.isInteger(x.version) || !["stoppuhr", "nachtrag"].includes(x.erfassungsart)) return "form";
+  if (x.storniert !== false || typeof x.verrechenbar !== "boolean" || typeof x.beschreibung !== "string") return "form";
   let b; let e;
-  try { b = zeit.ausIso(x.beginn); e = zeit.ausIso(x.ende); } catch { return false; }
-  if (!b || !e || Number.isNaN(b.getTime()) || Number.isNaN(e.getTime()) || !(b < e)) return false;
+  try { b = zeit.ausIso(x.beginn); e = zeit.ausIso(x.ende); } catch { return "form"; }
+  if (!b || !e || Number.isNaN(b.getTime()) || Number.isNaN(e.getTime()) || !(b < e)) return "form";
   // Verweise, die die App nicht kennt (z. B. Projekt nicht zugewiesen): Zeile überspringen
   const prueft = [["projekt_id", stamm.projekt], ["bauabschnitt_id", stamm.bauabschnitt],
     ["taetigkeit_id", stamm.taetigkeit], ["programm_id", stamm.programm]];
-  return prueft.every(([f, finde]) => x[f] === null || (typeof x[f] === "string" && finde(z, x[f])));
+  if (prueft.some(([f]) => x[f] !== null && typeof x[f] !== "string")) return "form";
+  return prueft.every(([f, finde]) => x[f] === null || finde(z, x[f])) ? "" : "verweis";
 }
 
 function fremdOhneEigenes(z, b) {
@@ -233,7 +236,9 @@ export function spiegelEinspielen(z, spiegel) {
   for (const [id, b] of Object.entries(z.buchungen)) if (b.gespiegelt_von || fremdOhneEigenes(z, b)) delete z.buchungen[id];
   let neu = 0; let ausgelassen = 0; let unbekannt = 0;
   for (const x of spiegel.buchungen) {
-    if (!spiegelZeileOk(z, x)) { ausgelassen += 1; unbekannt += 1; continue; }
+    // 1.4.7 (Fable 1.4.6 D1): nur unbekannte Verweise lösen eine Nachlieferung („U“) aus
+    const pruefung = spiegelZeilePruefen(z, x);
+    if (pruefung) { ausgelassen += 1; if (pruefung === "verweis") unbekannt += 1; continue; }
     if (z.buchungen[x.id] || (z.geloescht || []).includes(x.id)) { ausgelassen += 1; continue; }
     const b = { id: x.id };
     for (const f of journal.FELDER) b[f] = x[f];
