@@ -11,6 +11,7 @@ import { protokoll } from "./dienst.js";
 import * as stamm from "./stamm.js";
 
 export const AUFBEWAHRUNG_TAGE = 70; // bestätigte Einträge so lange am Handy behalten
+export const SPIEGEL_MONATE = 2; // wie abgleich.SPIEGEL_MONATE_HANDY im Büro
 
 /** Paket mit allen unbestätigten Ereignissen – null, wenn nichts Neues zu melden ist. */
 export async function buchungspaketErstellen(z, ident, weg = "automatik") {
@@ -173,10 +174,16 @@ export async function antwortVerarbeiten(z, ident, text) {
     bericht.stammdaten = true;
   }
   if (aktuell && inhalt.spiegel && typeof inhalt.spiegel === "object") {
-    const [neu, ausgelassen] = spiegelEinspielen(z, inhalt.spiegel);
-    z.spiegel_hash = String(inhalt.spiegel.hash || "").slice(0, 64);
+    const [neu, ausgelassen, unbekannt] = spiegelEinspielen(z, inhalt.spiegel);
+    // 1.4.6 (Prüfbericht 1.4.5 D4): wegen unbekannter Angaben übersprungen → „U“, Büro liefert neu
+    z.spiegel_hash = unbekannt ? "U" : String(inhalt.spiegel.hash || "").slice(0, 64);
     bericht.gespiegelt = neu;
-    if (ausgelassen) protokoll(z, "antwort", "hinweis", `Spiegelung: ${ausgelassen} Buchung${ausgelassen === 1 ? "" : "en"} anderer Geräte nicht übernommen (hier schon vorhanden oder unbekannte Angaben).`);
+    if (ausgelassen) {
+      const teile = [];
+      if (ausgelassen - unbekannt) teile.push(`${ausgelassen - unbekannt} hier schon vorhanden`);
+      if (unbekannt) teile.push(`${unbekannt} mit hier unbekannten Angaben – kommt mit der nächsten Übermittlung erneut`);
+      protokoll(z, "antwort", "hinweis", `Spiegelung: ${ausgelassen} Buchung${ausgelassen === 1 ? "" : "en"} anderer Geräte nicht übernommen (${teile.join("; ")}).`);
+    }
   }
   if (aktuell && Array.isArray(inhalt.verrechnet)) z.verrechnet = inhalt.verrechnet.filter((x) => typeof x === "string");
   // 1.4.3 (B1): weitere Geräte desselben Mitarbeiters – deren Buchungen kennt die App nicht
@@ -198,8 +205,8 @@ const SPIEGEL_SCHLUESSEL = [...journal.FELDER, "id", "version", "erfassungsart",
 
 function spiegelZeileOk(z, x) {
   if (!x || typeof x !== "object" || Array.isArray(x)) return false;
-  const k = Object.keys(x).sort();
-  if (k.length !== SPIEGEL_SCHLUESSEL.length || k.some((s, i) => s !== SPIEGEL_SCHLUESSEL[i])) return false;
+  // 1.4.6: weitere Schlüssel späterer Fassungen werden nicht übernommen, weisen aber nicht ab
+  if (SPIEGEL_SCHLUESSEL.some((s) => !Object.prototype.hasOwnProperty.call(x, s))) return false;
   if (x.mitarbeiter_id !== z.mitarbeiter_id || !["arbeit", "pause"].includes(x.typ)) return false;
   if (typeof x.id !== "string" || !x.id || x.id.length > 36 || typeof x.geraet !== "string" || !x.geraet.trim()) return false;
   if (!Number.isInteger(x.version) || !["stoppuhr", "nachtrag"].includes(x.erfassungsart)) return false;
@@ -224,9 +231,10 @@ export function spiegelEinspielen(z, spiegel) {
   if (!Array.isArray(spiegel.buchungen)) throw new paket.PaketFehler("Die Spiegelung hat ein unbekanntes Format.");
   // auch früher per Büro-Stand angelegte Buchungen anderer Geräte ohne eigenes Ereignis (C2)
   for (const [id, b] of Object.entries(z.buchungen)) if (b.gespiegelt_von || fremdOhneEigenes(z, b)) delete z.buchungen[id];
-  let neu = 0; let ausgelassen = 0;
+  let neu = 0; let ausgelassen = 0; let unbekannt = 0;
   for (const x of spiegel.buchungen) {
-    if (!spiegelZeileOk(z, x) || z.buchungen[x.id] || (z.geloescht || []).includes(x.id)) { ausgelassen += 1; continue; }
+    if (!spiegelZeileOk(z, x)) { ausgelassen += 1; unbekannt += 1; continue; }
+    if (z.buchungen[x.id] || (z.geloescht || []).includes(x.id)) { ausgelassen += 1; continue; }
     const b = { id: x.id };
     for (const f of journal.FELDER) b[f] = x[f];
     b.minuten = zeit.minuten(zeit.ausIso(b.beginn), zeit.ausIso(b.ende));
@@ -239,12 +247,20 @@ export function spiegelEinspielen(z, spiegel) {
     z.buchungen[x.id] = b;
     neu += 1;
   }
-  return [neu, ausgelassen];
+  return [neu, ausgelassen, unbekannt];
+}
+
+/** Beginn des Spiegelzeitraums: Monatsanfang vor SPIEGEL_MONATE (wie spiegel_erstellen im Büro). */
+export function spiegelBeginn(heute) {
+  const [j, m] = heute.slice(0, 7).split("-").map(Number);
+  const n = j * 12 + (m - 1) - SPIEGEL_MONATE;
+  return `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}-01`;
 }
 
 /** Bestätigte, ältere Einträge und alte Buchungen entfernen (Kette bleibt über Platzhalter). */
 export function aufraeumen(z, heute = zeit.heute()) {
   const grenze = zeit.tagPlus(heute, -AUFBEWAHRUNG_TAGE);
+  const spiegelAb = spiegelBeginn(heute);
   const bestaetigt = z.bestaetigt_lfd || 0;
   const behalten = [];
   z.platzhalter = z.platzhalter || [];
@@ -260,7 +276,9 @@ export function aufraeumen(z, heute = zeit.heute()) {
   if (z.platzhalter.length > 3000) z.platzhalter = z.platzhalter.slice(-3000);
   const offen = new Set(z.journal.filter((e) => e.lfd_nr > bestaetigt).map((e) => e.buchung_id));
   for (const [id, b] of Object.entries(z.buchungen)) {
-    if (b.datum && b.datum < grenze && !offen.has(id)) delete z.buchungen[id];
+    // 1.4.6 (Prüfbericht 1.4.5 D3): gespiegelte ersetzt die Spiegelung des Büros – nur im
+    // Spiegelzeitraum stehen lassen (Prüfbericht 1.4.6 C1)
+    if (b.datum && b.datum < grenze && !offen.has(id) && !(b.gespiegelt_von && b.datum >= spiegelAb)) delete z.buchungen[id];
   }
 }
 
