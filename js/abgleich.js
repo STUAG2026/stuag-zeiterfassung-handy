@@ -8,6 +8,7 @@ import * as paket from "./paket.js";
 import * as zeit from "./zeit.js";
 import { VERSION } from "./version.js";
 import { protokoll } from "./dienst.js";
+import * as stamm from "./stamm.js";
 
 export const AUFBEWAHRUNG_TAGE = 70; // bestätigte Einträge so lange am Handy behalten
 
@@ -19,7 +20,13 @@ export async function buchungspaketErstellen(z, ident, weg = "automatik") {
     .map((p) => ({ lfd_nr: p.lfd_nr, hash: p.hash, vorher_hash: p.vorher_hash }));
   const rueck = z.buero_kette || 0;
   const stammHash = z.stamm_hash || "";
-  const neuGemeldet = `${rueck}:${stammHash}`;
+  // 1.4.5 (Anwender 10.12.2026): Bestätigung der Mitarbeiterinformation ans Büro melden; eine neue
+  // Bestätigung löst ein Paket aus, auch ohne neue Buchung
+  const ib = z.info_bestaetigt;
+  const info = ib && ib.version && ib.zeit ? [{ version: String(ib.version), zeit: String(ib.zeit) }] : [];
+  // 1.4.5: Stand der Spiegelung (Buchungen anderer Geräte); „B“ = noch fremde, nicht gespiegelte
+  const spiegelHash = Object.values(z.buchungen).some((b) => fremdOhneEigenes(z, b)) ? "B" : (z.spiegel_hash || "");
+  const neuGemeldet = `${rueck}:${stammHash}:${info.length ? `${info[0].version}@${info[0].zeit}` : ""}:${spiegelHash}`;
   if (!liste.length && !platzhalter.length && weg === "automatik" && z.rueck_gemeldet === neuGemeldet) return null;
   const inhalt = {
     ereignisse: liste.map(journal.alsDict),
@@ -28,6 +35,8 @@ export async function buchungspaketErstellen(z, ident, weg = "automatik") {
     rueck_verarbeitet: rueck,
     stammdaten_hash: stammHash,
     zeitraum: null,
+    info_bestaetigungen: info,
+    spiegel_hash: spiegelHash,
     status: {
       uhrzeit_utc: zeit.utcIso(),
       uhr_abweichung_s: null,
@@ -133,7 +142,10 @@ export async function antwortVerarbeiten(z, ident, text) {
     }
     z.buero_ereignisse[e.lfd_nr] = e.id;
     z.buero_kette = Math.max(z.buero_kette || 0, e.lfd_nr);
-    if ((!b && d.felder) || (b && d.neu) || (z.geloescht || []).includes(e.buchung_id)) continue; // verworfen
+    // verworfen; 1.4.5: Buchungen anderer Geräte kommen mit der Spiegelung (Prüfbericht C1)
+    const herkunft = d.zusatz && typeof d.zusatz === "object" && "herkunft" in d.zusatz ? d.zusatz.herkunft : e.installation_id;
+    const fremd = !b && d.stand && ![z.installation_id, ident.buero_id, ""].includes(herkunft);
+    if ((!b && d.felder) || (b && d.neu) || (b && b.gespiegelt_von) || fremd || (z.geloescht || []).includes(e.buchung_id)) continue;
     try {
       journal.anwenden(z, e, true);
     } catch (f) {
@@ -160,6 +172,12 @@ export async function antwortVerarbeiten(z, ident, text) {
     z.antwort_fehler = "";
     bericht.stammdaten = true;
   }
+  if (aktuell && inhalt.spiegel && typeof inhalt.spiegel === "object") {
+    const [neu, ausgelassen] = spiegelEinspielen(z, inhalt.spiegel);
+    z.spiegel_hash = String(inhalt.spiegel.hash || "").slice(0, 64);
+    bericht.gespiegelt = neu;
+    if (ausgelassen) protokoll(z, "antwort", "hinweis", `Spiegelung: ${ausgelassen} Buchung${ausgelassen === 1 ? "" : "en"} anderer Geräte nicht übernommen (hier schon vorhanden oder unbekannte Angaben).`);
+  }
   if (aktuell && Array.isArray(inhalt.verrechnet)) z.verrechnet = inhalt.verrechnet.filter((x) => typeof x === "string");
   // 1.4.3 (B1): weitere Geräte desselben Mitarbeiters – deren Buchungen kennt die App nicht
   if (aktuell) z.weitere_geraete = Array.isArray(inhalt.weitere_geraete) ? inhalt.weitere_geraete.map(String) : [];
@@ -173,6 +191,55 @@ export async function antwortVerarbeiten(z, ident, text) {
     + (bericht.stammdaten ? ", Stammdaten aktualisiert" : "") + (aktuell ? "" : " (ältere Antwort)"));
   aufraeumen(z);
   return bericht;
+}
+
+// --- 1.4.5: Buchungen anderer Geräte spiegeln (wie module/austausch/abgleich.py) ----------------
+const SPIEGEL_SCHLUESSEL = [...journal.FELDER, "id", "version", "erfassungsart", "geraet"].sort();
+
+function spiegelZeileOk(z, x) {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return false;
+  const k = Object.keys(x).sort();
+  if (k.length !== SPIEGEL_SCHLUESSEL.length || k.some((s, i) => s !== SPIEGEL_SCHLUESSEL[i])) return false;
+  if (x.mitarbeiter_id !== z.mitarbeiter_id || !["arbeit", "pause"].includes(x.typ)) return false;
+  if (typeof x.id !== "string" || !x.id || x.id.length > 36 || typeof x.geraet !== "string" || !x.geraet.trim()) return false;
+  if (!Number.isInteger(x.version) || !["stoppuhr", "nachtrag"].includes(x.erfassungsart)) return false;
+  if (x.storniert !== false || typeof x.verrechenbar !== "boolean" || typeof x.beschreibung !== "string") return false;
+  let b; let e;
+  try { b = zeit.ausIso(x.beginn); e = zeit.ausIso(x.ende); } catch { return false; }
+  if (!b || !e || Number.isNaN(b.getTime()) || Number.isNaN(e.getTime()) || !(b < e)) return false;
+  // Verweise, die die App nicht kennt (z. B. Projekt nicht zugewiesen): Zeile überspringen
+  const prueft = [["projekt_id", stamm.projekt], ["bauabschnitt_id", stamm.bauabschnitt],
+    ["taetigkeit_id", stamm.taetigkeit], ["programm_id", stamm.programm]];
+  return prueft.every(([f, finde]) => x[f] === null || (typeof x[f] === "string" && finde(z, x[f])));
+}
+
+function fremdOhneEigenes(z, b) {
+  return !b.gespiegelt_von && b.mitarbeiter_id === z.mitarbeiter_id
+    && ![z.installation_id, z.buero_id, ""].includes(b.herkunft_installation || "")
+    && !(z.journal || []).some((e) => e.buchung_id === b.id);
+}
+
+/** Bisherige gespiegelte Buchungen durch die neue Spiegelung ersetzen; eigene bleiben. */
+export function spiegelEinspielen(z, spiegel) {
+  if (!Array.isArray(spiegel.buchungen)) throw new paket.PaketFehler("Die Spiegelung hat ein unbekanntes Format.");
+  // auch früher per Büro-Stand angelegte Buchungen anderer Geräte ohne eigenes Ereignis (C2)
+  for (const [id, b] of Object.entries(z.buchungen)) if (b.gespiegelt_von || fremdOhneEigenes(z, b)) delete z.buchungen[id];
+  let neu = 0; let ausgelassen = 0;
+  for (const x of spiegel.buchungen) {
+    if (!spiegelZeileOk(z, x) || z.buchungen[x.id] || (z.geloescht || []).includes(x.id)) { ausgelassen += 1; continue; }
+    const b = { id: x.id };
+    for (const f of journal.FELDER) b[f] = x[f];
+    b.minuten = zeit.minuten(zeit.ausIso(b.beginn), zeit.ausIso(b.ende));
+    b.datum = zeit.tag(zeit.ausIso(b.beginn));
+    b.version = x.version;
+    b.erfassungsart = x.erfassungsart;
+    b.herkunft_installation = "";
+    b.geaendert_installation = "";
+    b.gespiegelt_von = x.geraet.trim().slice(0, 80);
+    z.buchungen[x.id] = b;
+    neu += 1;
+  }
+  return [neu, ausgelassen];
 }
 
 /** Bestätigte, ältere Einträge und alte Buchungen entfernen (Kette bleibt über Platzhalter). */

@@ -42,10 +42,15 @@ export function projektPruefen(z, projektId, bauabschnittId, neu) {
   return p;
 }
 
-export function ueberschneidungen(z, beginn, ende, ausser = new Set()) {
+// 1.4.5 (Anwender 10.12.2026): Buchungen anderer Geräte werden gespiegelt, aber nur dort geändert
+export const GESPIEGELT_TEXT = (geraet) => `Diese Buchung wurde auf „${geraet}“ erfasst und ist hier nur zur Ansicht. Ändern bitte dort oder im Büro.`;
+
+/** gespiegelt=false: gespiegelte Buchungen anderer Geräte nicht beachten (Ende der Stoppuhr). */
+export function ueberschneidungen(z, beginn, ende, ausser = new Set(), gespiegelt = true) {
   const treffer = [];
   for (const b of Object.values(z.buchungen)) {
     if (b.storniert || b.mitarbeiter_id !== z.mitarbeiter_id || ausser.has(b.id)) continue;
+    if (b.gespiegelt_von && !gespiegelt) continue;
     const bb = zeit.ausIso(b.beginn);
     const be = zeit.ausIso(b.ende);
     if (bb < ende && be > beginn) treffer.push(b);
@@ -58,11 +63,11 @@ export function dauerPruefen(beginn, ende) {
   if (zeit.minuten(beginn, ende) > MAX_MINUTEN) throw new Fehler("Eine Buchung darf höchstens 24 Stunden dauern – bitte das Ende prüfen.");
 }
 
-function ueberschneidungPruefen(z, beginn, ende, ausser = new Set(), laufendBeachten = true) {
+function ueberschneidungPruefen(z, beginn, ende, ausser = new Set(), laufendBeachten = true, gespiegelt = true) {
   dauerPruefen(beginn, ende);
-  const treffer = ueberschneidungen(z, beginn, ende, ausser);
+  const treffer = ueberschneidungen(z, beginn, ende, ausser, gespiegelt);
   if (treffer.length) {
-    const teile = treffer.map((b) => `${zeit.uhrzeitText(zeit.ausIso(b.beginn))}–${zeit.uhrzeitText(zeit.ausIso(b.ende))} (${b.typ === "pause" ? "Pause" : "Buchung"})`);
+    const teile = treffer.map((b) => `${zeit.uhrzeitText(zeit.ausIso(b.beginn))}–${zeit.uhrzeitText(zeit.ausIso(b.ende))} (${b.typ === "pause" ? "Pause" : "Buchung"}${b.gespiegelt_von ? ` auf ${b.gespiegelt_von}` : ""})`);
     throw new Ueberschneidung(`Überschneidung mit ${teile.join(", ")}.`, treffer);
   }
   if (laufendBeachten && z.laufend) {
@@ -129,7 +134,8 @@ async function laufendBeenden(z, endeKlick, zusatz = null, begruendung = "", erz
     storniert: false,
   };
   if (lf.typ === "pause") Object.assign(neu, { projekt_id: null, bauabschnitt_id: null, taetigkeit_id: null, programm_id: null, verrechenbar: false });
-  ueberschneidungPruefen(z, beginn, ende, new Set(), false);
+  // 1.4.5: gespiegelte Buchungen blockieren das Beenden nicht (Überschneidung klärt das Büro)
+  ueberschneidungPruefen(z, beginn, ende, new Set(), false, false);
   const daten = {
     neu,
     zusatz: {
@@ -303,6 +309,8 @@ export async function offenKlaeren(z, ende, begruendung, stornieren = false) {
 export async function nachtragen(z, w) {
   const typ = w.typ || "arbeit";
   if (w.beginn === w.ende) throw new Fehler("Beginn und Ende sind gleich.");
+  // 1.4.5 (Anwender 10.12.2026): Begründung beim Nachtrag ist Pflicht (wie am PC).
+  if (!String(w.begruendung || "").trim()) throw new Fehler("Bei einem Nachtrag ist eine Begründung erforderlich.");
   let b; let e;
   try {
     b = zeit.lokal(w.tag, w.beginn);
@@ -347,6 +355,7 @@ export async function aendern(z, buchungId, werte, begruendung = "") {
   const b = z.buchungen[buchungId];
   if (!b) throw new Fehler("Buchung nicht gefunden.");
   if (b.mitarbeiter_id !== z.mitarbeiter_id) throw new Fehler("Nur eigene Buchungen können bearbeitet werden.");
+  if (b.gespiegelt_von) throw new Fehler(GESPIEGELT_TEXT(b.gespiegelt_von));
   if (b.storniert) throw new Fehler("Die Buchung ist storniert.");
   const felder = {};
   for (let [f, v] of Object.entries(werte)) {
@@ -393,6 +402,7 @@ export async function stornieren(z, buchungId, begruendung) {
   const b = z.buchungen[buchungId];
   if (!b) throw new Fehler("Buchung nicht gefunden.");
   if (b.mitarbeiter_id !== z.mitarbeiter_id) throw new Fehler("Nur eigene Buchungen können bearbeitet werden.");
+  if (b.gespiegelt_von) throw new Fehler(GESPIEGELT_TEXT(b.gespiegelt_von));
   if (b.storniert) throw new Fehler("Die Buchung ist bereits storniert.");
   sperrePruefen(b.datum);
   verrechnetPruefen(z, b.id);

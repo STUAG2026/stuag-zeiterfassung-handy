@@ -139,6 +139,8 @@ header {
 .liste > li { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
 .liste > li.tippbar { cursor: pointer; }
 .liste > li.storniert { opacity: .55; text-decoration: line-through; }
+/* 1.4.5: Buchung eines anderen Geräts (gespiegelt, nur Ansicht) */
+.liste > li.gespiegelt { border-left: 3px dashed #8a8a8a; }
 .buchung-kopf { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .buchung-text { font-size: .92rem; }
 .marke { display: inline-block; font-size: .75rem; padding: 1px 7px; border-radius: 9px; margin-left: 6px; border: 1px solid var(--linie); color: var(--leise); font-weight: 400; }

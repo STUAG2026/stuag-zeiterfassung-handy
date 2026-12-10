@@ -601,7 +601,8 @@ async function telefonatBeenden(fortsetzen) {
 }
 
 // 1.4.3 (Fable-Gesamtprüfung B1): die App kennt die Buchungen anderer Geräte nicht
-const WEITERE_GERAETE = (namen) => `Sie buchen auch auf ${namen.join(", ")}. Diese App zeigt und zählt nur ihre eigenen Buchungen; Tagessumme, gezählte Zeit (Tagesrundung) und Vorgabe-Verbrauch können daher vom Büro abweichen – maßgeblich sind die Zahlen des Büros.`;
+// 1.4.5: die Buchungen der anderen Geräte werden gespiegelt (nur zur Ansicht)
+const WEITERE_GERAETE = (namen) => `Sie buchen auch auf ${namen.join(", ")}. Deren Buchungen erscheinen hier zur Ansicht, sobald sie im Büro angekommen sind; ändern lassen sie sich nur dort oder im Büro. Bis dahin können Tagessumme, gezählte Zeit (Tagesrundung) und Vorgabe-Verbrauch vom Büro abweichen – maßgeblich sind die Zahlen des Büros.`;
 
 function hinweiseZeichnen() {
   const zz = z();
@@ -648,11 +649,14 @@ function heuteZeichnen() {
     }
     const zeitText = `${zeit.uhrzeitText(zeit.ausIso(b.beginn))}–${zeit.uhrzeitText(zeit.ausIso(b.ende))}`;
     const dauer = b.typ === "arbeit" && gz !== b.minuten ? `${zeit.dauerText(b.minuten)} → ${zeit.dauerText(gz)}` : zeit.dauerText(b.minuten);
-    const marke = verrechnet.has(b.id)
-      ? el("span", { klasse: "marke", text: "Beleg" })
-      : offen.has(b.id) ? el("span", { klasse: "marke offen", text: "offen" }) : el("span", { klasse: "marke ok", text: "im Büro" });
+    // 1.4.5: gespiegelte Buchung eines anderen Geräts – nur zur Ansicht
+    const marke = b.gespiegelt_von ? el("span", { klasse: "marke", text: `auf ${b.gespiegelt_von}` })
+      : verrechnet.has(b.id)
+        ? el("span", { klasse: "marke", text: "Beleg" })
+        : offen.has(b.id) ? el("span", { klasse: "marke offen", text: "offen" }) : el("span", { klasse: "marke ok", text: "im Büro" });
     const text = b.typ === "pause" ? "Pause" : zuordnungText(zz, b);
-    const li = el("li", { klasse: `tippbar${b.storniert ? " storniert" : ""}`, onclick: () => formularZeigen("bearbeiten", b.id) },
+    const tippen = b.gespiegelt_von ? () => melden(dienst.GESPIEGELT_TEXT(b.gespiegelt_von)) : () => formularZeigen("bearbeiten", b.id);
+    const li = el("li", { klasse: `tippbar${b.storniert ? " storniert" : ""}${b.gespiegelt_von ? " gespiegelt" : ""}`, onclick: tippen },
       el("div", { klasse: "buchung-kopf" }, el("span", { text: zeitText }), el("span", {}, dauer, marke)),
       el("div", { klasse: "buchung-text", text }),
       b.beschreibung ? el("div", { klasse: "klein", text: b.beschreibung }) : null);
