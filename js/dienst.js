@@ -4,7 +4,7 @@
 // - jede Buchung entsteht über ein Journal-Ereignis, Änderungen ebenso;
 // - Überschneidungen werden bei jedem Speichern geprüft (auch gegen die laufende Zeit);
 // - eine laufende Zeit vom Vortag oder über 10 Stunden wird nie automatisch beendet (Klärung);
-// - Zeitänderungen und Storno nur mit Begründung; abgeschlossene Monate (ab dem 5. des
+// - Zeitänderungen, Umbuchen (ab 1.4.12) und Storno nur mit Begründung; abgeschlossene Monate (ab dem 5. des
 //   Folgemonats) und verrechnete Buchungen nur über das Büro.
 
 import { neueId } from "./krypto.js";
@@ -376,6 +376,13 @@ export async function aendern(z, buchungId, werte, begruendung = "") {
     if (!ba || ba.projekt_id !== neuProjekt) { felder.bauabschnitt_id = [b.bauabschnitt_id, null]; neuBa = null; }
   }
   const p = projektPruefen(z, neuProjekt, neuBa, "projekt_id" in felder);
+  // 1.4.12 (Anwender 10.12.2026, wie am PC): Umbuchen braucht eine Begründung – nicht die erste
+  // Zuordnung eines Telefonats („Zuordnung offen“); auf internen Projekten ändert sich die
+  // Verrechenbarkeit nicht
+  const umbuchung = Object.keys(felder).some((f) => ZUORDNUNGSFELDER.has(f) || (f === "verrechenbar" && !(p && p.intern)));
+  if (umbuchung && (b.projekt_id ?? null) !== null && !String(begruendung || "").trim()) {
+    throw new Fehler("Beim Umbuchen auf ein anderes Projekt, einen anderen Bauabschnitt, eine andere Tätigkeit oder eine andere Verrechenbarkeit ist eine Begründung erforderlich.");
+  }
   if (p && p.intern && b.verrechenbar && !("verrechenbar" in felder)) felder.verrechenbar = [true, false];
   if (!p && b.typ === "arbeit") {
     const tel = stamm.telefonatTaetigkeit(z);
