@@ -570,7 +570,7 @@ function knoepfeZeichnen() {
   if (!lf) {
     knopf("Arbeit beginnen", () => formularZeigen("start"), "haupt");
     knopf("Telefonat", () => aktion((x) => dienst.telefonatBeginnen(x), "Telefonat läuft."));
-    const tel = zz.stamm ? stamm.telefonatTaetigkeit(zz).id : null;
+    const tel = zz.stamm ? (stamm.telefonatTaetigkeitOderNull(zz) || {}).id ?? null : null;
     const vorher = Object.values(zz.buchungen).some((b) => b.typ === "arbeit" && !b.storniert && b.projekt_id && b.taetigkeit_id !== tel);
     if (vorher) knopf("Vorherige fortsetzen", () => aktion((x) => dienst.vorherigeFortsetzen(x), "Vorherige Arbeit fortgesetzt."));
     return;
@@ -619,6 +619,11 @@ function hinweiseZeichnen() {
   if ((zz.weitere_geraete || []).length) hinweis(WEITERE_GERAETE(zz.weitere_geraete));
   const letzte = zz.letzte_uebermittlung ? Date.parse(zz.letzte_uebermittlung) : 0;
   const st = abgleich.ereignisStatus(zz);
+  // 1.4.19 (Fable Handy C2): vom Büro abgewiesenes Paket sichtbar, solange Einträge offen sind
+  if (zz.letzte_ablehnung && zz.ablehnung_bis && st.bestaetigt < zz.ablehnung_bis
+      && (st.lokal_ausstaendig || st.zugestellt_unbestaetigt)) {
+    hinweis(`Das Büro hat ein Paket dieses Handys abgewiesen (${zz.letzte_ablehnung.slice(zz.letzte_ablehnung.indexOf(" ") + 1)}). Bitte das Büro verständigen.`, true);
+  }
   if (st.lokal_ausstaendig && (!letzte || Date.now() - letzte > 24 * 3600 * 1000)) {
     hinweis(`${st.lokal_ausstaendig} Einträge sind noch nicht im Büro – bitte bei Gelegenheit mit Internet öffnen.`);
   }
@@ -733,7 +738,7 @@ function abhaengigeFuellen(werte) {
   const ta = $("#form-taetigkeit");
   ta.replaceChildren();
   const liste = stamm.taetigkeiten(zz, pid);
-  const tel = zz.stamm ? stamm.telefonatTaetigkeit(zz) : null;
+  const tel = zz.stamm ? stamm.telefonatTaetigkeitOderNull(zz) : null;
   for (const t of liste) {
     if (tel && t.id === tel.id && ["start", "wechseln", "laufend"].includes(app.form.modus)) continue;
     ta.append(option(t.id, t.bezeichnung));
@@ -769,7 +774,7 @@ function formularZeigen(modus, buchungId = null) {
   }
   const b = buchungId ? zz.buchungen[buchungId] : null;
   const lf = zz.laufend;
-  const tel = zz.stamm ? stamm.telefonatTaetigkeit(zz) : null;
+  const tel = zz.stamm ? stamm.telefonatTaetigkeitOderNull(zz) : null;
   app.form = { modus, buchung: b, telefonat: Boolean(b && tel && b.taetigkeit_id === tel.id) };
   const [titel, ok] = TITEL[modus];
   $("#form-titel").textContent = titel;
@@ -897,7 +902,8 @@ async function formularSpeichern() {
   } else if (modus === "laufend") {
     await tun((x) => dienst.laufendAendern(x, w), "Übernommen.");
   } else if (modus === "telefonat") {
-    await tun((x) => dienst.telefonatZuordnen(x, w.projekt_id, w.bauabschnitt_id, null, w.beschreibung), "Telefonat zugeordnet.");
+    // 1.4.19 (Fable Handy B1): das Häkchen „verrechenbar“ mitgeben (wie am PC)
+    await tun((x) => dienst.telefonatZuordnen(x, w.projekt_id, w.bauabschnitt_id, w.verrechenbar, w.beschreibung), "Telefonat zugeordnet.");
   } else if (modus === "nachtrag") {
     let beginn; let ende;
     try { beginn = zeitLesen("#form-beginn"); ende = zeitLesen("#form-ende"); } catch (e) { melden(e.message, true); return; }

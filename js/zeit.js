@@ -77,6 +77,9 @@ export class UngueltigeUhrzeit extends Error {}
 /** Datum + Uhrzeit (HH:MM) in Wiener Ortszeit; bei der Herbst-Umstellung die erste Stunde.
  *  Eine Uhrzeit, die es wegen der Frühjahrsumstellung nicht gibt, wird abgewiesen. */
 export function lokal(tagIso, uhrzeit) {
+  // 1.4.19 (Fable Handy D3): leeres oder ungültiges Datum mit deutscher Meldung
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tagIso || ""))) throw new UngueltigeUhrzeit("Bitte den Tag angeben.");
+  if (!/^\d{1,2}:\d{2}$/.test(String(uhrzeit || ""))) throw new UngueltigeUhrzeit("Bitte die Uhrzeit angeben.");
   const [j, m, t] = tagIso.split("-").map(Number);
   const [h, mi] = uhrzeit.split(":").map(Number);
   for (const v of [120, 60]) {

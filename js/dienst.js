@@ -383,7 +383,12 @@ export async function aendern(z, buchungId, werte, begruendung = "") {
   if (umbuchung && (b.projekt_id ?? null) !== null && !String(begruendung || "").trim()) {
     throw new Fehler("Beim Umbuchen auf ein anderes Projekt, einen anderen Bauabschnitt, eine andere Tätigkeit oder eine andere Verrechenbarkeit ist eine Begründung erforderlich.");
   }
-  if (p && p.intern && b.verrechenbar && !("verrechenbar" in felder)) felder.verrechenbar = [true, false];
+  // 1.4.19 (Fable Handy D1, wie dienst.py): auf internen Projekten immer intern
+  if (p && p.intern) {
+    if (b.verrechenbar) felder.verrechenbar = [true, false];
+    else delete felder.verrechenbar;
+    if (!Object.keys(felder).length) return b;
+  }
   if (!p && b.typ === "arbeit") {
     const tel = stamm.telefonatTaetigkeit(z);
     const neuT = felder.taetigkeit_id ? felder.taetigkeit_id[1] : b.taetigkeit_id;

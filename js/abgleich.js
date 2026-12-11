@@ -193,6 +193,8 @@ export async function antwortVerarbeiten(z, ident, text) {
   const abgelehnt = Array.isArray(inhalt.abgelehnt) ? inhalt.abgelehnt.map(String) : [];
   if (abgelehnt.length) {
     z.letzte_ablehnung = `${zeit.utcIso()} ${abgelehnt.join("; ")}`;
+    // 1.4.19 (Fable 1.4.19 C1): Hinweis nur, bis das Büro diesen Stand bestätigt hat
+    z.ablehnung_bis = z.kette.lfd;
     bericht.abgelehnt = abgelehnt;
     protokoll(z, "antwort", "fehler", `Das Büro hat ein Paket abgewiesen: ${abgelehnt.join("; ")}`);
   }

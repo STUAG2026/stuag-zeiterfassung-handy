@@ -108,10 +108,16 @@ export function reihenfolge(z) {
 }
 
 export function telefonatTaetigkeit(z) {
+  const t = telefonatTaetigkeitOderNull(z);
+  if (!t) throw new Error("Es ist keine Tätigkeit „Telefonat“ angelegt – bitte das Büro verständigen.");
+  return t;
+}
+
+/** 1.4.19 (Fable Handy C1): für die Anzeige – ohne Telefonat-Tätigkeit bleibt die App bedienbar. */
+export function telefonatTaetigkeitOderNull(z) {
   const t = daten(z).taetigkeit.filter((x) => x.ist_telefonat)
     .sort((a, b) => a.reihenfolge - b.reihenfolge || vergl(a.bezeichnung, b.bezeichnung));
-  if (!t.length) throw new Error("Es ist keine Tätigkeit „Telefonat“ angelegt.");
-  return t[0];
+  return t.length ? t[0] : null;
 }
 
 /** Tätigkeiten eines Projekts für den Mitarbeiter (wie stammdaten.taetigkeiten). */
