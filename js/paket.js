@@ -60,10 +60,11 @@ export async function oeffnen(ident, text) {
       || !istText(teile.inhalt) || !/^[\x00-\x7f]*$/.test(teile.inhalt)) {
     throw new PaketFehler("Das Paket ist beschädigt (unbekannter Aufbau).");
   }
-  if (kopf.empfaenger !== ident.installation_id) throw new PaketFehler("Das Paket ist für eine andere Installation bestimmt.");
+  // 1.4.17 (Fable 1.4.17 D6): wie am PC zuerst die Firma, dann der Empfänger
   if (kopf.mandant !== undefined && kopf.mandant !== null && (!istText(kopf.mandant) || kopf.mandant !== ident.mandant)) {
     throw new PaketFehler(`Das Paket gehört zur Firma „${kopf.mandant}“, nicht zu „${ident.mandant}“.`);
   }
+  if (kopf.empfaenger !== ident.installation_id) throw new PaketFehler("Das Paket ist für eine andere Installation bestimmt.");
   if (kopf.absender !== ident.buero_id) throw new PaketFehler("Der Absender des Pakets ist hier nicht registriert.");
   const aad = kopfBytes(kopf);
   if (!(await k.signaturPruefen(ident.buero_sig, k.verbinden(aad, k.utf8(teile.inhalt)), datei.signatur))) {
