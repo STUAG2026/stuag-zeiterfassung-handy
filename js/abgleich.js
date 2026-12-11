@@ -118,6 +118,8 @@ export async function antwortVerarbeiten(z, ident, text) {
     if (aktuell) {
       z.bestaetigt_am = String(q.zeit || "");
       z.konflikte_offen = Number(q.konflikte_offen || 0) || 0;
+      // 1.4.18 (Praxistest Teil 4 C1): Nummern mit offenem Konflikt (ab Büro 1.4.17)
+      z.konflikt_nr = Array.isArray(q.konflikt_nr) ? q.konflikt_nr.filter((n) => Number.isInteger(n)) : [];
     }
   }
   const ereignisse = inhalt.ereignisse || [];

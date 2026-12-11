@@ -450,6 +450,7 @@ function kopfZeichnen() {
   if (app.uebertraegt) { text = "übermittelt …"; art = "offen"; }
   else if (zz.letzter_fehler || zz.quittung_fehler || zz.gesperrt) { text = "Fehler"; art = "fehler"; }
   else if (st.lokal_ausstaendig || st.zugestellt_unbestaetigt) { text = `${st.lokal_ausstaendig + st.zugestellt_unbestaetigt} offen`; art = "offen"; }
+  else if (st.konflikte_offen) { text = `${st.konflikte_offen} im Büro zu klären`; art = "offen"; } // 1.4.18
   else { text = "im Büro"; art = "ok"; }
   punkt.className = `punkt ${art}`;
   $("#kopf-status-text").textContent = text;
@@ -614,7 +615,7 @@ function hinweiseZeichnen() {
   else if (!zz.token) hinweis("Kein GitHub-Zugang eingetragen – die Buchungen bleiben am Handy, bis er unter „Übermittlung“ eingetragen ist.", true, () => zeigen("uebermittlung"));
   if (stamm.infoOffen(zz)) hinweis(`Bitte die Information zur Datenverarbeitung (Fassung ${stamm.info(zz).version}) lesen und bestätigen.`, false, () => zeigen("info"));
   if (zz.quittung_fehler) hinweis(zz.quittung_fehler, true);
-  if (zz.konflikte_offen) hinweis(`${zz.konflikte_offen} Buchung(en) werden im Büro geklärt (Überschneidung oder Widerspruch).`);
+  if (zz.konflikte_offen) hinweis(`${zz.konflikte_offen} ${zz.konflikte_offen === 1 ? "Eintrag wird" : "Einträge werden"} im Büro geklärt (Überschneidung oder Widerspruch).`);
   if ((zz.weitere_geraete || []).length) hinweis(WEITERE_GERAETE(zz.weitere_geraete));
   const letzte = zz.letzte_uebermittlung ? Date.parse(zz.letzte_uebermittlung) : 0;
   const st = abgleich.ereignisStatus(zz);
@@ -637,6 +638,9 @@ function heuteZeichnen() {
   const buchungen = dienst.tagesbuchungen(zz, app.tag);
   const takte = new Takte(zz);
   const offen = new Set(zz.journal.filter((e) => e.lfd_nr > (zz.bestaetigt_lfd || 0)).map((e) => e.buchung_id));
+  // 1.4.18 (Praxistest Teil 4 C1): im Büro als Konflikt offen – wie am Homeoffice-PC
+  const konfliktNr = new Set(zz.konflikt_nr || []);
+  const klaeren = new Set(zz.journal.filter((e) => konfliktNr.has(e.lfd_nr)).map((e) => e.buchung_id));
   const verrechnet = new Set(zz.verrechnet || []);
   let arbeit = 0;
   let gezaehlt = 0;
@@ -651,6 +655,7 @@ function heuteZeichnen() {
     const dauer = b.typ === "arbeit" && gz !== b.minuten ? `${zeit.dauerText(b.minuten)} → ${zeit.dauerText(gz)}` : zeit.dauerText(b.minuten);
     // 1.4.5: gespiegelte Buchung eines anderen Geräts – nur zur Ansicht
     const marke = b.gespiegelt_von ? el("span", { klasse: "marke", text: `auf ${b.gespiegelt_von}` })
+      : klaeren.has(b.id) ? el("span", { klasse: "marke offen", text: "im Büro zu klären" })
       : verrechnet.has(b.id)
         ? el("span", { klasse: "marke", text: "Beleg" })
         : offen.has(b.id) ? el("span", { klasse: "marke offen", text: "offen" }) : el("span", { klasse: "marke ok", text: "im Büro" });
