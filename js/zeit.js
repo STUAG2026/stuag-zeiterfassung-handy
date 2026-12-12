@@ -76,17 +76,29 @@ export class UngueltigeUhrzeit extends Error {}
 
 /** Datum + Uhrzeit (HH:MM) in Wiener Ortszeit; bei der Herbst-Umstellung die erste Stunde.
  *  Eine Uhrzeit, die es wegen der Frühjahrsumstellung nicht gibt, wird abgewiesen. */
-export function lokal(tagIso, uhrzeit) {
+export function lokal(tagIso, uhrzeit) { return lokalAlle(tagIso, uhrzeit)[0]; }
+
+/** 1.4.21 (Fable Handy D2): wie lokal, aber für eine schon gespeicherte Zeit („bisher“, ISO): Gibt
+ *  es die Uhrzeit wegen der Herbst-Umstellung zweimal, bleibt die gespeicherte bzw. dieselbe
+ *  Stunde; „nach“ (Zeitpunkt): die Zeit liegt, wenn möglich, danach. */
+export function lokalAendern(tagIso, uhrzeit, bisher = "", nach = null) {
+  const alle = lokalAlle(tagIso, uhrzeit);
+  const spaeter = nach ? alle.filter((d) => d > nach) : alle;
+  const liste = spaeter.length ? spaeter : alle;
+  const alt = bisher ? ausIso(bisher) : null;
+  return (alt && liste.find((d) => versatz(d) === versatz(alt))) || liste[0];
+}
+
+/** Alle Zeitpunkte dieser Anzeige, der frühere zuerst (nur bei der Herbst-Umstellung zwei). */
+function lokalAlle(tagIso, uhrzeit) {
   // 1.4.19 (Fable Handy D3): leeres oder ungültiges Datum mit deutscher Meldung
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(tagIso || ""))) throw new UngueltigeUhrzeit("Bitte den Tag angeben.");
   if (!/^\d{1,2}:\d{2}$/.test(String(uhrzeit || ""))) throw new UngueltigeUhrzeit("Bitte die Uhrzeit angeben.");
   const [j, m, t] = tagIso.split("-").map(Number);
   const [h, mi] = uhrzeit.split(":").map(Number);
-  for (const v of [120, 60]) {
-    const ms = Date.UTC(j, m - 1, t, h, mi) - v * 60000;
-    const d = new Date(ms);
-    if (versatz(d) === v) return d;
-  }
+  const alle = [120, 60].map((v) => [v, new Date(Date.UTC(j, m - 1, t, h, mi) - v * 60000)])
+    .filter(([v, d]) => versatz(d) === v).map(([, d]) => d);
+  if (alle.length) return alle;
   throw new UngueltigeUhrzeit(`${zwei(h)}:${zwei(mi)} Uhr gibt es am ${datumText(tagIso)} wegen der Zeitumstellung nicht.`);
 }
 

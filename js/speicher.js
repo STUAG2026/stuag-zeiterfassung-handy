@@ -29,13 +29,15 @@ export class IdbSpeicher {
   async _tx(store, modus, arbeit) {
     let db = await this._offen();
     let tx;
+    // 1.4.21 (Fable Handy D11): Buchungen sofort auf den Datenträger schreiben (Akku leer …)
+    const art = modus === "readwrite" ? { durability: "strict" } : {};
     try {
-      tx = db.transaction(store, modus);
+      tx = db.transaction(store, modus, art);
     } catch (e) {
       if (e.name !== "InvalidStateError") throw e;
       this._db = null; // Verbindung geschlossen: einmal neu öffnen
       db = await this._offen();
-      tx = db.transaction(store, modus);
+      tx = db.transaction(store, modus, art);
     }
     return new Promise((ok, fehler) => {
       let ergebnis;

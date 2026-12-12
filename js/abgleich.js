@@ -49,8 +49,9 @@ export async function buchungspaketErstellen(z, ident, weg = "automatik") {
   const von = liste.length ? liste[0].lfd_nr : 0;
   const bis = liste.length ? liste[liste.length - 1].lfd_nr : 0;
   const name = `${zeit.stempel()}_${paketId.slice(0, 8)}${paket.ENDUNG}`;
-  z.rueck_gemeldet = neuGemeldet;
-  z.versand = [{ id: paketId, name, von, bis, erstellt: zeit.utcIso(), zugestellt: "", fehler: "", weg },
+  // 1.4.21 (Fable Handy D9): „gemeldet“ gilt erst nach dem Senden (zugestelltVermerken) – wird die
+  // App dazwischen beendet, geht die Rückmeldung mit dem nächsten Lauf hinaus
+  z.versand = [{ id: paketId, name, von, bis, erstellt: zeit.utcIso(), zugestellt: "", fehler: "", weg, gemeldet: neuGemeldet },
     ...(z.versand || [])].slice(0, 30);
   return { name, text, von, bis, paket_id: paketId };
 }
@@ -63,6 +64,7 @@ export function zugestelltVermerken(z, paketId, fehler = "") {
     z.rueck_gemeldet = ""; // Rückmeldung nicht angekommen → beim nächsten Lauf erneut
   } else {
     v.zugestellt = zeit.utcIso();
+    if (v.gemeldet) z.rueck_gemeldet = v.gemeldet;
   }
 }
 
@@ -190,6 +192,7 @@ export async function antwortVerarbeiten(z, ident, text) {
   if (aktuell && Array.isArray(inhalt.verrechnet)) z.verrechnet = inhalt.verrechnet.filter((x) => typeof x === "string");
   // 1.4.3 (B1): weitere Geräte desselben Mitarbeiters – deren Buchungen kennt die App nicht
   if (aktuell) z.weitere_geraete = Array.isArray(inhalt.weitere_geraete) ? inhalt.weitere_geraete.map(String) : [];
+  if (aktuell) z.antwort_fehler = ""; // 1.4.21 (Fable Handy D5): ein früherer Fehler ist überholt
   const abgelehnt = Array.isArray(inhalt.abgelehnt) ? inhalt.abgelehnt.map(String) : [];
   if (abgelehnt.length) {
     z.letzte_ablehnung = `${zeit.utcIso()} ${abgelehnt.join("; ")}`;
@@ -289,6 +292,17 @@ export function aufraeumen(z, heute = zeit.heute()) {
     // Spiegelzeitraum stehen lassen (Prüfbericht 1.4.6 C1)
     if (b.datum && b.datum < grenze && !offen.has(id) && !(b.gespiegelt_von && b.datum >= spiegelAb)) delete z.buchungen[id];
   }
+}
+
+/** Tage (JJJJ-MM-TT) der Buchungen, die das Büro gerade klärt (1.4.21, Fable Handy D7). */
+export function konfliktTage(z) {
+  const nummern = new Set(z.konflikt_nr || []);
+  const tage = new Set();
+  for (const e of z.journal || []) {
+    const b = nummern.has(e.lfd_nr) ? z.buchungen[e.buchung_id] : null;
+    if (b && b.datum) tage.add(b.datum);
+  }
+  return [...tage].sort();
 }
 
 export function ereignisStatus(z) {

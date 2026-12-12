@@ -2,7 +2,7 @@
 // nummeriert und mit SHA-256 verkettet. Prüfsumme über die Liste der HASH_FELDER (kompaktes JSON).
 
 import { sha256hex, neueId } from "./krypto.js";
-import { dumps } from "./pyjson.js";
+import { bereinigen, dumps } from "./pyjson.js";
 import * as zeit from "./zeit.js";
 
 export const FELDER = ["mitarbeiter_id", "typ", "beginn", "ende", "projekt_id", "bauabschnitt_id",
@@ -82,8 +82,9 @@ export async function ereignis(z, buchungId, art, daten, basisVersion, begruendu
     basis_version: basisVersion,
     art,
     daten: dumps(daten, { sortieren: true }),
-    benutzer: z.mitarbeiter_name,
-    rechner: z.bezeichnung.slice(0, 80),
+    // 1.4.21 (Fable Handy D10): beim Kürzen kein halbes Zeichenpaar (Emoji) übrig lassen
+    benutzer: bereinigen(z.mitarbeiter_name),
+    rechner: bereinigen(z.bezeichnung.slice(0, 80)),
     erfasst: zeit.utcIso(jetzt),
     erfasst_lokal: zeit.iso(jetzt),
     begruendung: begruendung || "",

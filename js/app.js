@@ -2,7 +2,7 @@
 // (Start, Wechseln, Nachtragen, Bearbeiten, Telefonat zuordnen), Klärung, Übermittlung.
 // Alle Inhalte werden als Text gesetzt (kein innerHTML mit Daten).
 
-import { Handy, EinrichtungFehler, codeAus } from "./kern.js";
+import { Handy, EinrichtungFehler, codeAus, faellig } from "./kern.js";
 import { IdbSpeicher } from "./speicher.js";
 import * as dienst from "./dienst.js";
 import * as stamm from "./stamm.js";
@@ -388,10 +388,12 @@ function pinSetzenZeigen(abbrechbar) {
   zeigen("pin-setzen");
 }
 
-function sperreZeigen() {
+/** pinAendern (1.4.21, Fable Handy D8): vor einer neuen PIN zuerst die bisherige eingeben. */
+function sperreZeigen(pinAendern = false) {
   app.entsperrt = false;
+  app.pinAendern = pinAendern;
   $("#pin").value = "";
-  $("#sperre-text").textContent = "";
+  $("#sperre-text").textContent = pinAendern ? "Bitte zuerst die bisherige PIN eingeben." : "";
   zeigen("sperre");
   setTimeout(() => $("#pin").focus(), 50);
 }
@@ -415,6 +417,13 @@ function pinVerbinden() {
       app.verstecktSeit = 0;
       app.tag = zeit.heute();
       await app.handy.laden();
+      if (app.pinAendern) {
+        app.pinAendern = false;
+        pinSetzenZeigen(true);
+        return;
+      }
+      // 1.4.21 (Fable Handy D6): 70-Tage-Frist auch ohne neue Antwort des Büros
+      try { await app.handy.aufraeumen(); } catch { /* beim nächsten Entsperren */ }
       if (app.einrichtCode) { // Link einer weiteren Firma geöffnet
         einrichtenZeigen(true);
         return;
@@ -462,12 +471,12 @@ function abgleichPlanen() {
 }
 
 async function abgleichenLeise(sofort = false) {
-  if (!app.entsperrt || !app.handy || !app.handy.z || app.uebertraegt) return null;
-  if (!navigator.onLine || !z().token || z().gesperrt) return null;
-  if (!sofort && z().letzte_uebermittlung && Date.now() - Date.parse(z().letzte_uebermittlung) < 60 * 1000) {
-    const st = abgleich.ereignisStatus(z());
-    if (!st.lokal_ausstaendig) return null;
-  }
+  if (!app.entsperrt || !app.handy || !app.handy.z || app.uebertraegt || !navigator.onLine) return null;
+  // 1.4.21 (Fable Handy C3): alle eingerichteten Firmen, nicht nur die gewählte
+  let firmen;
+  try { firmen = await app.handy.firmen(); } catch { return null; }
+  const bereit = firmen.filter((f) => f.zugang && !f.gesperrt);
+  if (!bereit.length || (!sofort && !bereit.some(faellig)) || !app.entsperrt) return null;
   return abgleichen(false);
 }
 
@@ -477,14 +486,21 @@ async function abgleichen(laut) {
   kopfZeichnen();
   let bericht;
   try {
-    bericht = await app.handy.uebertragen();
+    bericht = await app.handy.uebertragenAlle({ still: !laut });
   } finally {
     app.uebertraegt = false;
+  }
+  // andere Firmen: Hinweise immer melden, einen Fehlschlag nur auf Knopfdruck (sonst steht er
+  // unter „Heute“ und in der Firmenliste)
+  for (const b of bericht.andere || []) {
+    bericht.hinweise.push(...b.hinweise.map((h) => `Firma ${b.firma}: ${h}`));
+    if (laut && !b.ok) bericht.hinweise.push(`Firma ${b.firma}: Übermittlung fehlgeschlagen: ${b.fehler}`);
+    if (b.gesendet || b.antworten) bericht.uebermittelt = true;
   }
   if (bericht.anderes_fenster && !laut) {
     // still: ein anderes Fenster übermittelt gerade – keine rote Meldung
   } else if (laut || !bericht.ok || bericht.hinweise.length) {
-    const t = [bericht.ok ? (bericht.gesendet || bericht.antworten ? "Übermittelt." : "Nichts Neues zu übertragen.") : `Übermittlung fehlgeschlagen: ${bericht.fehler}`, ...bericht.hinweise];
+    const t = [bericht.ok ? (bericht.gesendet || bericht.antworten || bericht.uebermittelt ? "Übermittelt." : "Nichts Neues zu übertragen.") : `Übermittlung fehlgeschlagen: ${bericht.fehler}`, ...bericht.hinweise];
     if (laut || !bericht.ok || bericht.hinweise.length) melden(t.join("\n"), !bericht.ok || bericht.hinweise.length > 0);
   }
   if (app.ansicht === "heute") heuteZeichnen();
@@ -615,7 +631,12 @@ function hinweiseZeichnen() {
   else if (!zz.token) hinweis("Kein GitHub-Zugang eingetragen – die Buchungen bleiben am Handy, bis er unter „Übermittlung“ eingetragen ist.", true, () => zeigen("uebermittlung"));
   if (stamm.infoOffen(zz)) hinweis(`Bitte die Information zur Datenverarbeitung (Fassung ${stamm.info(zz).version}) lesen und bestätigen.`, false, () => zeigen("info"));
   if (zz.quittung_fehler) hinweis(zz.quittung_fehler, true);
-  if (zz.konflikte_offen) hinweis(`${zz.konflikte_offen} ${zz.konflikte_offen === 1 ? "Eintrag wird" : "Einträge werden"} im Büro geklärt (Überschneidung oder Widerspruch).`);
+  if (zz.konflikte_offen) {
+    // 1.4.21 (Fable Handy D7): mit den betroffenen Tagen; Antippen zeigt den ersten davon
+    const tage = abgleich.konfliktTage(zz);
+    hinweis(`${zz.konflikte_offen} ${zz.konflikte_offen === 1 ? "Eintrag wird" : "Einträge werden"} im Büro geklärt (Überschneidung oder Widerspruch)${tage.length ? `: ${tage.map((t) => zeit.datumText(t)).join(", ")}` : ""}.`,
+      false, tage.length ? () => { app.tag = tage[0]; heuteZeichnen(); } : null);
+  }
   if ((zz.weitere_geraete || []).length) hinweis(WEITERE_GERAETE(zz.weitere_geraete));
   const letzte = zz.letzte_uebermittlung ? Date.parse(zz.letzte_uebermittlung) : 0;
   const st = abgleich.ereignisStatus(zz);
@@ -629,10 +650,38 @@ function hinweiseZeichnen() {
   }
 }
 
+const ART_TEXT = { arbeit: "Arbeit", pause: "Pause", telefonat: "Telefonat" };
+
+/** Stand einer anderen Firma als Text (leer = nichts zu beachten). */
+function firmaStand(f) {
+  const teile = [];
+  if (f.laufend) teile.push(`${ART_TEXT[f.laufend.typ] || "Zeit"} läuft seit ${zeitpunkt(f.laufend.beginn)}`);
+  if (f.offen) teile.push(`${f.offen} ${f.offen === 1 ? "Eintrag" : "Einträge"} noch nicht im Büro`);
+  if (f.fehler && !f.gesperrt) teile.push("letzte Übermittlung fehlgeschlagen");
+  if (!f.zugang && !f.gesperrt) teile.push("kein GitHub-Zugang eingetragen");
+  return teile.join(" · ");
+}
+
+/** 1.4.21 (Fable Handy C3): laufende Zeit und liegen gebliebene Einträge anderer Firmen. */
+async function andereFirmenZeichnen() {
+  const lauf = app.andereLauf = (app.andereLauf || 0) + 1;
+  let firmen;
+  try { firmen = await app.handy.firmen(); } catch { return; }
+  if (lauf !== app.andereLauf || !app.handy.z) return;
+  const box = $("#heute-andere");
+  box.replaceChildren();
+  for (const f of firmen) {
+    const alt = f.offen && (!f.letzte_uebermittlung || Date.now() - Date.parse(f.letzte_uebermittlung) > 24 * 3600 * 1000);
+    if (f.kuerzel === z().firma || !(f.laufend || alt || (f.offen && (f.fehler || !f.zugang)))) continue;
+    box.append(el("div", { klasse: "hinweis", text: `Firma ${f.kuerzel}: ${firmaStand(f)}. Antippen zum Wechseln.`, onclick: () => firmaWechseln(f.kuerzel) }));
+  }
+}
+
 function heuteZeichnen() {
   if (!app.handy || !app.handy.z) return;
   const zz = z();
   hinweiseZeichnen();
+  andereFirmenZeichnen();
   laufendZeichnen();
   knoepfeZeichnen();
   const heute = zeit.heute();
@@ -914,9 +963,10 @@ async function formularSpeichern() {
     let werte;
     try {
       const tag = $("#form-tag").value;
-      const b = zeit.lokal(tag, zeitLesen("#form-beginn"));
-      let e = zeit.lokal(tag, zeitLesen("#form-ende"));
-      if (e <= b) e = zeit.lokal(zeit.tagPlus(tag, 1), zeitLesen("#form-ende"));
+      // 1.4.21 (Fable Handy D2): in der Nacht der Herbst-Umstellung die gespeicherte Stunde behalten
+      const b = zeit.lokalAendern(tag, zeitLesen("#form-beginn"), buchung.beginn);
+      let e = zeit.lokalAendern(tag, zeitLesen("#form-ende"), buchung.ende, b);
+      if (e <= b) e = zeit.lokalAendern(zeit.tagPlus(tag, 1), zeitLesen("#form-ende"), buchung.ende);
       werte = { beginn: b, ende: e };
       if (buchung.typ === "arbeit") Object.assign(werte, w);
       else werte.beschreibung = w.beschreibung;
@@ -943,6 +993,7 @@ function klaerenZeigen() {
   $("#klaeren-tag").value = zeit.tag(vorschlag);
   $("#klaeren-uhr").value = zeit.uhrzeitText(vorschlag);
   $("#klaeren-begruendung").value = "";
+  app.klaeren = { beginn, vorschlag: zeit.iso(vorschlag) };
   zeigen("klaeren");
 }
 
@@ -950,7 +1001,8 @@ function klaerenVerbinden() {
   $("#klaeren-abbrechen").addEventListener("click", () => zeigen("heute"));
   $("#klaeren-ok").addEventListener("click", async () => {
     let ende;
-    try { ende = zeit.lokal($("#klaeren-tag").value, zeit.uhrzeitLesen($("#klaeren-uhr").value)); } catch (e) { melden(e.message, true); return; }
+    const { beginn = null, vorschlag = "" } = app.klaeren || {};
+    try { ende = zeit.lokalAendern($("#klaeren-tag").value, zeit.uhrzeitLesen($("#klaeren-uhr").value), vorschlag, beginn); } catch (e) { melden(e.message, true); return; }
     const marke = {};
     const r = await aktion(async (x) => { await dienst.offenKlaeren(x, ende, $("#klaeren-begruendung").value); return marke; }, "Offene Zeit gebucht.");
     if (r === marke) zeigen("heute");
@@ -995,7 +1047,7 @@ async function uebermittlungZeichnen() {
     const aktiv = f.kuerzel === zz.firma;
     ul.append(el("li", { klasse: aktiv ? "" : "tippbar", onclick: aktiv ? undefined : () => firmaWechseln(f.kuerzel) },
       el("div", { klasse: "buchung-kopf" }, el("span", { text: `${f.name} (${f.kuerzel})` }), el("span", { text: aktiv ? "gewählt" : "wechseln" })),
-      el("div", { klasse: "klein", text: f.mitarbeiter + (f.gesperrt ? " – gesperrt, neu einrichten" : "") })));
+      el("div", { klasse: "klein", text: [f.mitarbeiter + (f.gesperrt ? " – gesperrt, neu einrichten" : ""), aktiv ? "" : firmaStand(f)].filter(Boolean).join(" · ") })));
   }
   const pl = $("#ueb-protokoll");
   pl.replaceChildren();
@@ -1031,7 +1083,7 @@ function uebermittlungVerbinden() {
   }));
   $("#ueb-firma-neu").addEventListener("click", () => einrichtenZeigen(true));
   $("#ueb-info").addEventListener("click", () => zeigen("info"));
-  $("#ueb-pin").addEventListener("click", () => pinSetzenZeigen(true));
+  $("#ueb-pin").addEventListener("click", async () => { if (await app.handy.pinGesetzt()) sperreZeigen(true); else pinSetzenZeigen(true); });
   $("#ueb-sperren").addEventListener("click", async () => { if (await app.handy.pinGesetzt()) sperreZeigen(); });
 }
 

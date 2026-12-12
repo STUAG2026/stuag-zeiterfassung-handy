@@ -124,7 +124,21 @@ export class Handy {
     const liste = [];
     for (const f of await this.speicher.schluesselListe("firma")) {
       const z = await this.speicher.lesen("firma", f);
-      if (z) liste.push({ kuerzel: f, name: z.firma_name, mitarbeiter: z.mitarbeiter_name, gesperrt: Boolean(z.gesperrt) });
+      if (!z) continue;
+      // 1.4.21 (Fable Handy C3): Stand je Firma – für die Firmenliste und die Hinweise unter „Heute“
+      const st = abgleich.ereignisStatus(z);
+      liste.push({
+        kuerzel: f,
+        name: z.firma_name,
+        mitarbeiter: z.mitarbeiter_name,
+        gesperrt: Boolean(z.gesperrt),
+        zugang: Boolean(z.token),
+        offen: st.lokal_ausstaendig,
+        unbestaetigt: st.zugestellt_unbestaetigt,
+        laufend: z.laufend ? { typ: z.laufend.typ, beginn: z.laufend.beginn } : null,
+        letzte_uebermittlung: z.letzte_uebermittlung || "",
+        fehler: z.letzter_fehler || "",
+      });
     }
     return liste.sort((a, b) => (a.kuerzel < b.kuerzel ? -1 : 1));
   }
@@ -248,6 +262,44 @@ export class Handy {
    *  ändert daran nichts (alle Schritte arbeiten mit dieser Firma). Läuft in einem anderen Fenster
    *  der App gerade eine Übermittlung, wird nicht gewartet. */
   async uebertragen() {
+    return this._allein((firma) => this._uebertragen(firma));
+  }
+
+  /** 1.4.21 (Anwender 12.12.2026, Fable Handy C3): zuerst die gewählte Firma, danach alle anderen
+   *  eingerichteten Firmen mit Zugang – ihre Buchungen blieben sonst bis zum Firmenwechsel am
+   *  Handy. Der Bericht gilt für die gewählte Firma; „andere“ enthält die Berichte der übrigen.
+   *  still: Automatik – eine Firma ohne Zugang auslassen und andere Firmen nur, wenn etwas offen
+   *  ist oder die letzte Übermittlung länger als eine Minute her ist. */
+  async uebertragenAlle({ still = false } = {}) {
+    return this._allein(async (firma) => {
+      const firmen = await this.firmen();
+      const eigene = firmen.find((f) => f.kuerzel === firma);
+      const bericht = still && eigene && (eigene.gesperrt || !eigene.zugang)
+        ? { ok: true, gesendet: "", antworten: 0, hinweise: [], fehler: "" }
+        : await this._uebertragen(firma);
+      bericht.andere = [];
+      for (const f of firmen) {
+        if (f.kuerzel === firma || f.gesperrt || !f.zugang || (still && !faellig(f))) continue;
+        const b = await this._uebertragen(f.kuerzel);
+        bericht.andere.push({ firma: f.kuerzel, ...b });
+      }
+      return bericht;
+    });
+  }
+
+  /** 70-Tage-Frist auch ohne Antwort des Büros einhalten (1.4.21, Fable Handy D6). */
+  async aufraeumen() {
+    for (const f of await this.speicher.schluesselListe("firma")) {
+      const z = await this.speicher.lesen("firma", f);
+      if (!z) continue;
+      const groesse = (x) => `${x.journal.length}:${Object.keys(x.buchungen).length}`;
+      const vorher = groesse(z);
+      abgleich.aufraeumen(z); // Probe an der gelesenen Kopie
+      if (groesse(z) !== vorher) await this.aktion((x) => { abgleich.aufraeumen(x); }, f);
+    }
+  }
+
+  async _allein(arbeit) {
     const leer = { ok: true, gesendet: "", antworten: 0, hinweise: [], fehler: "" };
     if (this._uebertraegt) return { ...leer, ok: false, fehler: "Die Übermittlung läuft bereits." };
     if (!this.z) return { ...leer, ok: false, fehler: "Keine Firma eingerichtet." };
@@ -256,7 +308,7 @@ export class Handy {
     try {
       return await exklusiv(SPERRE_UEBERMITTLUNG, (lock) => (lock === null
         ? { ...leer, ok: false, anderes_fenster: true, fehler: "Die Übermittlung läuft bereits in einem anderen Fenster der App." }
-        : this._uebertragen(firma)), { ifAvailable: true });
+        : arbeit(firma)), { ifAvailable: true });
     } finally {
       this._uebertraegt = false;
     }
@@ -371,6 +423,11 @@ export class Handy {
     await this.speicher.loeschen("app", "sperre");
     if (this.z) this.z = await this.speicher.lesen("firma", this.z.firma);
   }
+}
+
+/** Automatik: lohnt sich für diese Firma (Eintrag aus firmen()) gerade eine Übermittlung? */
+export function faellig(f) {
+  return f.offen > 0 || !f.letzte_uebermittlung || Math.abs(zeit.jetzt().getTime() - Date.parse(f.letzte_uebermittlung)) >= 60 * 1000;
 }
 
 export function berichtText(b) {
