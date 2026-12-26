@@ -2,7 +2,7 @@
 // Version (VERSION geändert) wird im Hintergrund geladen und erst auf Knopfdruck aktiviert.
 // Anfragen an GitHub (Briefkasten) gehen nie über den Zwischenspeicher.
 
-const VERSION = "1.4.21"; // gleich js/version.js (Test prüft das)
+const VERSION = "1.4.24"; // gleich js/version.js (Test prüft das)
 const CACHE = `stuag-ze-handy-${VERSION}`;
 const DATEIEN = [
   "./",

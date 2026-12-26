@@ -106,7 +106,14 @@ header {
 }
 .meldung.fehler { background: var(--rot-dunkel); }
 
-.hinweisleiste { background: var(--blau); color: #fff; padding: 10px 14px; display: flex; gap: 10px; align-items: center; justify-content: space-between; }
+/* 1.4.24: liegt fest über der unteren Leiste – im Seitenfluss verschob sie beim Erscheinen die Knöpfe
+   unter dem Finger („Beenden“ wurde zu „Telefonat“); main bekommt unten Platz zum Hochschieben */
+.hinweisleiste {
+  position: fixed; left: 12px; right: 12px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 15;
+  background: var(--blau); color: #fff; padding: 10px 14px; border-radius: 12px; box-shadow: 0 6px 24px rgba(0,0,0,.25);
+  display: flex; gap: 10px; align-items: center; justify-content: space-between;
+}
+#neue-version:not([hidden]) ~ main { padding-bottom: 130px; }
 .hinweisleiste button { background: #fff; color: var(--blau); min-height: 36px; padding: 6px 12px; }
 
 .hinweis { border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; background: #fff4d6; color: #5a4300; border: 1px solid #f0d58a; }
@@ -158,5 +165,6 @@ nav#leiste {
   display: flex; background: var(--flaeche); border-top: 1px solid var(--linie);
   padding-bottom: env(safe-area-inset-bottom);
 }
-nav#leiste button { flex: 1; background: none; border-radius: 0; min-height: 56px; color: var(--leise); font-weight: 600; }
+/* 1.4.24: schmale Handys und große Schrift – alle drei Knöpfe bleiben gleich breit und ganz sichtbar */
+nav#leiste button { flex: 1 1 0; min-width: 0; padding: 13px 4px; font-size: min(1rem, 4.2vw); background: none; border-radius: 0; min-height: 56px; color: var(--leise); font-weight: 600; }
 nav#leiste button.aktiv { color: var(--rot); }

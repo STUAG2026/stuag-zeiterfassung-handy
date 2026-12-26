@@ -128,6 +128,13 @@ export function uhrzeitText(d, sekunden = false) {
 
 export function zeitpunktText(d) { return d ? `${datumText(d)} ${uhrzeitText(d)}` : ""; }
 
+/** 1.4.24: Vermerke tragen die Zeit in UTC (2027-01-11T15:00:01+00:00) – lesbar in Ortszeit anzeigen. */
+export function vermerkText(text) {
+  return String(text || "").replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\+00:00|Z)/g, (t) => {
+    try { return `${zeitpunktText(ausIso(t))}:`; } catch { return t; } // unmögliche Zeit: stehen lassen
+  });
+}
+
 export function dauerText(m) {
   if (m === null || m === undefined) return "";
   const vz = m < 0 ? "-" : "";

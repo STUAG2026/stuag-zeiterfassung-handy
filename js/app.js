@@ -15,6 +15,8 @@ import { ARTEN_TEXT } from "./journal.js";
 const SPERRE_NACH_MS = 5 * 60 * 1000;
 const ABGLEICH_ALLE_MS = 15 * 60 * 1000;
 const NACH_AKTION_MS = 3000;
+const UPDATE_ALLE_MS = 60 * 60 * 1000;
+const HINWEIS_RUHE_MS = 700;
 
 const $ = (sel) => document.querySelector(sel);
 
@@ -212,9 +214,13 @@ function serviceWorker() {
   // Beim allerersten Start übernimmt der Service Worker die Seite ohne Neuladen; neu geladen wird
   // nur nach „Jetzt aktualisieren“ (sonst ginge z. B. der Einrichtungscode aus dem Link verloren).
   const hatteVersion = Boolean(navigator.serviceWorker.controller);
+  let hinweisSeit = 0;
   navigator.serviceWorker.register("sw.js").then((reg) => {
     const pruefen = () => {
-      if (reg.waiting && navigator.serviceWorker.controller) $("#neue-version").hidden = false;
+      const hinweis = $("#neue-version");
+      if (!reg.waiting || !navigator.serviceWorker.controller || !hinweis.hidden) return;
+      hinweis.hidden = false;
+      hinweisSeit = Date.now();
     };
     pruefen();
     reg.addEventListener("updatefound", () => {
@@ -222,10 +228,22 @@ function serviceWorker() {
       if (neu) neu.addEventListener("statechange", () => { if (neu.state === "installed") pruefen(); });
     });
     $("#neu-laden").addEventListener("click", () => {
+      // eben erst erschienen: der Finger galt dem, was darunter liegt – nicht neu laden
+      if (Math.abs(Date.now() - hinweisSeit) < HINWEIS_RUHE_MS) return;
       app.aktualisieren = true;
       if (reg.waiting) reg.waiting.postMessage("aktivieren");
     });
-    setInterval(() => reg.update().catch(() => {}), 60 * 60 * 1000);
+    // 1.4.24: beim Öffnen und beim Zurückkehren selbst nach einer neuen Fassung sehen (höchstens
+    // stündlich) – der Browser prüft sonst erst irgendwann, eine offen gelassene App gar nicht
+    let geprueft = 0;
+    const nachsehen = () => {
+      if (document.hidden || Date.now() - geprueft < UPDATE_ALLE_MS) return;
+      geprueft = Date.now();
+      reg.update().catch(() => { geprueft = 0; }); // ohne Netz: beim nächsten Mal
+    };
+    if (hatteVersion) nachsehen();
+    document.addEventListener("visibilitychange", nachsehen);
+    setInterval(nachsehen, 5 * 60 * 1000);
   }).catch(() => { /* ohne Offline-Betrieb weiter */ });
   let neuGeladen = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
@@ -1035,7 +1053,7 @@ async function uebermittlungZeichnen() {
   zeile("Noch nicht gesendet", String(st.lokal_ausstaendig));
   zeile("Gesendet, unbestätigt", String(st.zugestellt_unbestaetigt));
   if (zz.konflikte_offen) zeile("Im Büro zu klären", String(zz.konflikte_offen));
-  if (zz.letzter_fehler) zeile("Letzter Fehler", zz.letzter_fehler);
+  if (zz.letzter_fehler) zeile("Letzter Fehler", zeit.vermerkText(zz.letzter_fehler));
   if (zz.quittung_fehler) zeile("Quittung", zz.quittung_fehler);
   zeile("Projekte", zz.stamm ? `${stamm.projekte(zz).length} buchbar` : "noch keine");
   $("#ueb-token").value = "";

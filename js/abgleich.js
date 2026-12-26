@@ -42,7 +42,9 @@ export async function buchungspaketErstellen(z, ident, weg = "automatik") {
       uhrzeit_utc: zeit.utcIso(),
       uhr_abweichung_s: null,
       programmversion: `Handy ${VERSION}`,
-      letzter_fehler: [z.letzter_fehler, z.antwort_fehler, z.quittung_fehler].filter(Boolean).join("; ").slice(0, 1000),
+      // 1.4.24: ohne z.letzter_fehler – kommt dieses Paket an, ist der Verbindungsfehler überholt
+      // (das Büro zeigte sonst nach einem Funkloch weiter „Keine Verbindung“)
+      letzter_fehler: [z.antwort_fehler, z.quittung_fehler].filter(Boolean).join("; ").slice(0, 1000),
     },
   };
   const { paket_id: paketId, text } = await paket.bauen(ident, "buchungen", inhalt);
