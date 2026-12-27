@@ -5,7 +5,9 @@ import * as k from "./krypto.js";
 import * as zeit from "./zeit.js";
 import * as abgleich from "./abgleich.js";
 import { protokoll } from "./dienst.js";
-import { GitHubWeg, WegFehler, ZUM_BUERO, VOM_BUERO, ABGELEHNT } from "./github.js";
+import { GitHubWeg } from "./github.js";
+import { ServerWeg, serverHerkunft } from "./server.js";
+import { WegFehler, ZUM_BUERO, VOM_BUERO, ABGELEHNT } from "./weg.js";
 import { PaketFehler } from "./paket.js";
 
 export const CODE_PRAEFIX = "STZH1.";
@@ -68,7 +70,7 @@ export async function codeLesen(text, passwort) {
     throw new EinrichtungFehler("Einmalpasswort falsch oder Code beschädigt.");
   }
   const p = JSON.parse(k.ausUtf8(klar));
-  if (p.v !== 1 || !p.i || !p.m || !p.s || !p.e || !p.bi || !p.bs || !p.be || !p.f || !p.r) {
+  if (p.v !== 1 || !p.i || !p.m || !p.s || !p.e || !p.bi || !p.bs || !p.be || !p.f || !(p.w === "server" ? p.a : p.r)) {
     throw new EinrichtungFehler("Der Einrichtungscode stammt aus einer anderen Programmversion.");
   }
   return p;
@@ -84,7 +86,9 @@ function neuerZustand(p) {
     mitarbeiter_id: p.m,
     mitarbeiter_name: p.n,
     buero_id: p.bi,
-    repo: p.r,
+    weg: p.w || "github",
+    adresse: p.a || "", // eigener Server (1.5.0)
+    repo: p.r || "",
     zweig: p.z || "main",
     token: p.t || "",
     eingerichtet: zeit.utcIso(),
@@ -108,9 +112,17 @@ function neuerZustand(p) {
   };
 }
 
+/** Name des Zugangs in Meldungen – ein vor 1.5.0 eingerichtetes Handy hat kein Feld „weg“. */
+export function zugangName(z) {
+  return z.weg === "server" ? "Zugang" : "GitHub-Zugang";
+}
+
 export class Handy {
-  constructor(speicher, { api } = {}) {
+  /** herkunft: Adresse, unter der die App läuft (location.origin) – mit dem eigenen Server darf
+   *  sie sich nur dorthin verbinden. */
+  constructor(speicher, { api, herkunft = "" } = {}) {
     this.speicher = speicher;
+    this.herkunft = herkunft;
     this.api = api || "https://api.github.com";
     this.z = null; // Zustand der gewählten Firma
     this._schluessel = null;
@@ -133,6 +145,7 @@ export class Handy {
         mitarbeiter: z.mitarbeiter_name,
         gesperrt: Boolean(z.gesperrt),
         zugang: Boolean(z.token),
+        zugang_name: zugangName(z),
         offen: st.lokal_ausstaendig,
         unbestaetigt: st.zugestellt_unbestaetigt,
         laufend: z.laufend ? { typ: z.laufend.typ, beginn: z.laufend.beginn } : null,
@@ -202,6 +215,9 @@ export class Handy {
       err.offen = offen;
       throw err;
     }
+    if (p.w === "server" && this.herkunft && serverHerkunft(p.a) !== this.herkunft) {
+      throw new EinrichtungFehler(`Dieser Einrichtungscode gehört zur App unter ${serverHerkunft(p.a)}. Bitte den QR-Code mit der Kamera öffnen und die App von dort neu zum Startbildschirm hinzufügen.`);
+    }
     const schluessel = await schluesselAus(p);
     // wie eine Aktion: in der Warteschlange und über alle Fenster gesperrt (Gegenprüfung N2)
     const lauf = this._warteschlange.then(() => exklusiv(SPERRE_ZUSTAND, async () => {
@@ -249,10 +265,11 @@ export class Handy {
   }
 
   async tokenSetzen(token) {
-    await this.aktion((z) => { z.token = String(token || "").trim(); protokoll(z, "uebermittlung", "hinweis", "GitHub-Zugang neu eingetragen."); });
+    await this.aktion((z) => { z.token = String(token || "").trim(); protokoll(z, "uebermittlung", "hinweis", `${zugangName(z)} neu eingetragen.`); });
   }
 
   weg(z = this.z) {
+    if (z.weg === "server") return new ServerWeg({ adresse: z.adresse, token: z.token });
     return new GitHubWeg({ repo: z.repo, token: z.token, zweig: z.zweig, firma: z.firma, api: this.api });
   }
 

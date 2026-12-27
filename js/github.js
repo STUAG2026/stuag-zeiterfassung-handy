@@ -1,41 +1,24 @@
 // GitHub-Briefkasten wie wege.GitHubWeg: privates Repository, Contents-API, Fächer
-// <FIRMA>/<Installation>/zum_buero | vom_buero | abgelehnt. Die Pakete sind verschlüsselt und
-// signiert; der Weg muss nur zustellen. Der Token gilt nur für den Briefkasten.
+// <FIRMA>/<Installation>/zum_buero | vom_buero | abgelehnt. Der Token gilt nur für den Briefkasten.
 
 import { b64, utf8 } from "./krypto.js";
+import { HttpWeg, WegFehler, NAME, fachPruefen } from "./weg.js";
 
-export const ZUM_BUERO = "zum_buero";
-export const VOM_BUERO = "vom_buero";
-export const ABGELEHNT = "abgelehnt";
-const NAME = /^[A-Za-z0-9_.-]{1,120}$/;
-const ID = /^[A-Za-z0-9-]{1,40}$/;
 const FIRMA = /^[A-Z][A-Z0-9]{1,9}$/;
-// 1.4.1: längste Wartezeit je Anfrage an GitHub; 1.4.2 (Fable C2): Schreiben (PUT/DELETE, samt
-// Hochladen des Pakets) bekommt mehr Zeit als Lesen
-export const WARTEZEIT_MS = { lesen: 90000, schreiben: 240000 };
 
-export class WegFehler extends Error {}
-
-/** 403 wegen Ratenbegrenzung („x-ratelimit-remaining: 0“ oder „retry-after“), nicht wegen Zugang. */
-export function istBegrenzt(kopf) {
-  return kopf.get("x-ratelimit-remaining") === "0" || !!kopf.get("retry-after");
-}
-
-export class GitHubWeg {
-  constructor({ repo, token, zweig = "main", firma, api = "https://api.github.com", wartezeit = WARTEZEIT_MS }) {
+export class GitHubWeg extends HttpWeg {
+  constructor({ repo, token, zweig = "main", firma, api = "https://api.github.com", wartezeit }) {
+    super({ dienst: "GitHub", token, wartezeit });
     if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || "")) throw new WegFehler("Repository als „Konto/Name“ angeben.");
     if (!FIRMA.test(firma || "")) throw new WegFehler("Ungültiges Firmenkürzel.");
     this.repo = repo;
-    this.token = token || "";
     this.zweig = zweig;
     this.firma = firma;
     this.api = api.replace(/\/$/, "");
-    this.wartezeit = { ...WARTEZEIT_MS, ...wartezeit }; // Fable 1.4.2 D3: fehlende Werte ergänzen
   }
 
   _pfad(inst, fach, name) {
-    if (!ID.test(inst) || ![ZUM_BUERO, VOM_BUERO, ABGELEHNT].includes(fach)) throw new WegFehler("Ungültiges Postfach.");
-    if (name !== undefined && (!NAME.test(name) || name.startsWith("."))) throw new WegFehler("Ungültiger Dateiname.");
+    fachPruefen(inst, fach, name);
     return [this.firma, inst, fach, ...(name !== undefined ? [name] : [])].join("/");
   }
 
@@ -43,52 +26,15 @@ export class GitHubWeg {
     return `${this.api}/repos/${this.repo}/contents/${pfad}` + (mitRef ? `?ref=${encodeURIComponent(this.zweig)}` : "");
   }
 
-  async _anfrage(methode, url, { body, accept } = {}) {
-    if (!this.token) throw new WegFehler("Kein GitHub-Zugang eingetragen (Übermittlung → Zugang).");
-    let antwort;
-    // 1.4.1 (offener Punkt der Fable-Prüfung 1.4.0): eine hängende Verbindung bricht nach
-    // der Wartezeit ab, statt die Übermittlung endlos zu blockieren
-    const schreiben = methode === "PUT" || methode === "DELETE";
-    const abbruch = new AbortController();
-    const uhr = setTimeout(() => abbruch.abort(), schreiben ? this.wartezeit.schreiben : this.wartezeit.lesen);
-    const zeitAus = () => new WegFehler(schreiben
-      ? "GitHub antwortet nicht oder die Verbindung ist zu langsam (Zeitüberschreitung) – später erneut versuchen."
-      : "GitHub antwortet nicht (Zeitüberschreitung) – später erneut versuchen.");
-    try {
-      antwort = await fetch(url, {
-        signal: abbruch.signal,
-        method: methode,
-        cache: "no-store",
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          Accept: accept || "application/vnd.github+json",
-          "X-GitHub-Api-Version": "2022-11-28",
-          ...(body ? { "Content-Type": "application/json" } : {}),
-        },
-        body: body ? JSON.stringify(body) : undefined,
-      });
-      // Inhalt noch innerhalb der Wartezeit vollständig lesen (Fable 1.4.1 C1): ein später
-      // Abbruch beim Lesen wäre sonst kein WegFehler und bräche die ganze Übermittlung ab
-      const leer = [101, 204, 205, 304].includes(antwort.status);
-      const inhalt = leer ? null : await antwort.arrayBuffer();
-      antwort = new Response(inhalt, { status: antwort.status, statusText: antwort.statusText, headers: antwort.headers });
-    } catch (e) {
-      if (abbruch.signal.aborted) throw zeitAus();
-      throw new WegFehler("Keine Verbindung (offline oder GitHub nicht erreichbar).");
-    } finally {
-      clearTimeout(uhr);
-    }
-    // 1.4.4 (Fable-Gesamtprüfung Teil 2, D2): Ratenbegrenzung kommt bei GitHub auch als 403
-    if (antwort.status === 429 || (antwort.status === 403 && istBegrenzt(antwort.headers))) {
-      throw new WegFehler("Zu viele Anfragen – GitHub begrenzt vorübergehend. Später erneut versuchen.");
-    }
-    if (antwort.status === 401 || antwort.status === 403) throw new WegFehler("Zugang abgelehnt – GitHub-Zugang prüfen oder erneuern.");
-    return antwort;
-  }
-
-  _fehler(antwort, was) {
-    if (antwort.status === 404) return new WegFehler(`${was}: Briefkasten nicht gefunden oder kein Zugriff.`);
-    return new WegFehler(`${was}: GitHub antwortet ${antwort.status}.`);
+  _anfrage(methode, url, { body, accept } = {}) {
+    return super._anfrage(methode, url, {
+      body: body ? JSON.stringify(body) : undefined,
+      kopf: {
+        Accept: accept || "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+    });
   }
 
   async _sha(pfad) {
@@ -138,12 +84,6 @@ export class GitHubWeg {
     if (!sha) return;
     const a = await this._anfrage("DELETE", this._url(pfad, false), { body: { message: `übernommen ${name}`, sha, branch: this.zweig } });
     if (a.status !== 200 && a.status !== 404) throw this._fehler(a, "Löschen");
-  }
-
-  async verschieben(inst, fach, name, nach) {
-    const text = await this.holen(inst, fach, name);
-    await this.senden(inst, nach, name, text);
-    await this.loeschen(inst, fach, name);
   }
 
   async verbindungTesten() {

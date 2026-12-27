@@ -44,6 +44,7 @@ const app = {
   entsperrt: false,
   abgleichTimer: null,
   uebertraegt: false,
+  ergebnisMelden: false,
   uhrTimer: null,
   infoGezeigt: new Set(), // Firmen, deren Mitarbeiterinformation seit dem Start gezeigt wurde
 };
@@ -174,7 +175,7 @@ async function start() {
   }
   codeAusAdresse();
   serviceWorker();
-  app.handy = new Handy(new IdbSpeicher(), { api: testBriefkasten() });
+  app.handy = new Handy(new IdbSpeicher(), { api: testBriefkasten(), herkunft: location.origin });
   try {
     await app.handy.laden();
   } catch (e) {
@@ -499,8 +500,13 @@ async function abgleichenLeise(sofort = false) {
 }
 
 async function abgleichen(laut) {
-  if (app.uebertraegt) return null;
+  if (app.uebertraegt) {
+    // 1.5.0: Knopf gedrückt, während die App von selbst übermittelt – deren Ergebnis dann melden
+    if (laut) app.ergebnisMelden = true;
+    return null;
+  }
   app.uebertraegt = true;
+  app.ergebnisMelden = false;
   kopfZeichnen();
   let bericht;
   try {
@@ -508,6 +514,7 @@ async function abgleichen(laut) {
   } finally {
     app.uebertraegt = false;
   }
+  laut = laut || app.ergebnisMelden;
   // andere Firmen: Hinweise immer melden, einen Fehlschlag nur auf Knopfdruck (sonst steht er
   // unter „Heute“ und in der Firmenliste)
   for (const b of bericht.andere || []) {
@@ -594,9 +601,19 @@ function laufendZeichnen() {
 function knoepfeZeichnen() {
   const zz = z();
   const lf = zz.laufend;
+  const liste = [];
+  const knopf = (text, f, klasse = "") => liste.push({ text, f, klasse });
+  knoepfeSammeln(zz, lf, knopf);
+  // 1.5.0: Gleiche Knöpfe bleiben stehen. Neu gezeichnet wird nach jeder Übermittlung – ein Tippen
+  // genau in diesem Moment ging sonst verloren.
+  const stand = JSON.stringify(liste.map((x) => [x.text, x.klasse]));
   const k = $("#knoepfe");
-  k.replaceChildren();
-  const knopf = (text, f, klasse = "") => k.append(el("button", { type: "button", text, klasse, onclick: f }));
+  if (k.dataset.stand === stand) return;
+  k.replaceChildren(...liste.map((x) => el("button", { type: "button", text: x.text, klasse: x.klasse, onclick: x.f })));
+  k.dataset.stand = stand;
+}
+
+function knoepfeSammeln(zz, lf, knopf) {
   if (lf && dienst.brauchtKlaerung(lf)) {
     knopf("Offene Zeit klären …", klaerenZeigen, "haupt");
     return;
@@ -645,8 +662,8 @@ function hinweiseZeichnen() {
   box.replaceChildren();
   const hinweis = (text, fehler = false, f = null) => box.append(el("div", { klasse: fehler ? "hinweis fehler" : "hinweis", text, onclick: f || undefined }));
   if (zz.gesperrt) hinweis(SPERR_TEXT, true);
-  if (!zz.stamm) hinweis("Noch keine Projekte vom Büro erhalten. Bitte „Übermittlung“ öffnen und den GitHub-Zugang prüfen.", true, () => zeigen("uebermittlung"));
-  else if (!zz.token) hinweis("Kein GitHub-Zugang eingetragen – die Buchungen bleiben am Handy, bis er unter „Übermittlung“ eingetragen ist.", true, () => zeigen("uebermittlung"));
+  if (!zz.stamm) hinweis("Noch keine Projekte vom Büro erhalten. Bitte „Übermittlung“ öffnen und den Zugang prüfen.", true, () => zeigen("uebermittlung"));
+  else if (!zz.token) hinweis("Kein Zugang eingetragen – die Buchungen bleiben am Handy, bis er unter „Übermittlung“ eingetragen ist.", true, () => zeigen("uebermittlung"));
   if (stamm.infoOffen(zz)) hinweis(`Bitte die Information zur Datenverarbeitung (Fassung ${stamm.info(zz).version}) lesen und bestätigen.`, false, () => zeigen("info"));
   if (zz.quittung_fehler) hinweis(zz.quittung_fehler, true);
   if (zz.konflikte_offen) {
@@ -675,8 +692,9 @@ function firmaStand(f) {
   const teile = [];
   if (f.laufend) teile.push(`${ART_TEXT[f.laufend.typ] || "Zeit"} läuft seit ${zeitpunkt(f.laufend.beginn)}`);
   if (f.offen) teile.push(`${f.offen} ${f.offen === 1 ? "Eintrag" : "Einträge"} noch nicht im Büro`);
+  if (f.unbestaetigt) teile.push(`${f.unbestaetigt} gesendet, vom Büro noch nicht bestätigt`); // 1.5.0
   if (f.fehler && !f.gesperrt) teile.push("letzte Übermittlung fehlgeschlagen");
-  if (!f.zugang && !f.gesperrt) teile.push("kein GitHub-Zugang eingetragen");
+  if (!f.zugang && !f.gesperrt) teile.push(`kein ${f.zugang_name} eingetragen`);
   return teile.join(" · ");
 }
 
@@ -1047,7 +1065,7 @@ async function uebermittlungZeichnen() {
   zeile("Firma", `${zz.firma_name} (${zz.firma})`);
   zeile("Mitarbeiter", zz.mitarbeiter_name);
   zeile("Gerät", zz.bezeichnung);
-  zeile("Briefkasten", zz.repo);
+  zeile("Briefkasten", zz.weg === "server" ? new URL(zz.adresse).host : zz.repo);
   zeile("Letzte Übermittlung", zeitpunkt(zz.letzte_uebermittlung));
   zeile("Im Büro bestätigt", st.bestaetigt ? `bis Nr. ${st.bestaetigt}${st.bestaetigt_am ? ` (${zeitpunkt(st.bestaetigt_am)})` : ""}` : "noch nichts");
   zeile("Noch nicht gesendet", String(st.lokal_ausstaendig));
@@ -1057,7 +1075,7 @@ async function uebermittlungZeichnen() {
   if (zz.quittung_fehler) zeile("Quittung", zz.quittung_fehler);
   zeile("Projekte", zz.stamm ? `${stamm.projekte(zz).length} buchbar` : "noch keine");
   $("#ueb-token").value = "";
-  $("#ueb-token").placeholder = zz.token ? "eingetragen (zum Ändern neu eingeben)" : "Token vom Büro";
+  $("#ueb-token").placeholder = zz.token ? "eingetragen (zum Ändern neu eingeben)" : "Zugang vom Büro";
   const firmen = await app.handy.firmen();
   const ul = $("#ueb-firmen");
   ul.replaceChildren();

@@ -1,8 +1,8 @@
 // Service Worker der Handy-App: hält die App-Dateien für den Offline-Betrieb vor. Eine neue
 // Version (VERSION geändert) wird im Hintergrund geladen und erst auf Knopfdruck aktiviert.
-// Anfragen an GitHub (Briefkasten) gehen nie über den Zwischenspeicher.
+// Anfragen an den Briefkasten (GitHub, eigener Server /api/) gehen nie über den Zwischenspeicher.
 
-const VERSION = "1.4.24"; // gleich js/version.js (Test prüft das)
+const VERSION = "1.5.0"; // gleich js/version.js (Test prüft das)
 const CACHE = `stuag-ze-handy-${VERSION}`;
 const DATEIEN = [
   "./",
@@ -19,9 +19,11 @@ const DATEIEN = [
   "js/paket.js",
   "js/pyjson.js",
   "js/rundung.js",
+  "js/server.js",
   "js/speicher.js",
   "js/stamm.js",
   "js/version.js",
+  "js/weg.js",
   "js/zeit.js",
   "symbole/symbol-192.png",
   "symbole/symbol-512.png",
@@ -51,6 +53,7 @@ self.addEventListener("fetch", (e) => {
   if (anfrage.method !== "GET") return;
   const url = new URL(anfrage.url);
   if (url.origin !== self.location.origin) return; // GitHub-API: immer direkt
+  if (url.pathname.startsWith("/api/")) return; // Briefkasten auf der NAS (1.5.0): immer direkt
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
     // Seitenaufruf (auch mit #e=… oder ?…): immer die gespeicherte App
